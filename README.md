@@ -1,80 +1,58 @@
-# TLS Sniffer (CryptoBOM-Guard)
+# CryptoBOM-Guard TLS Sniffer
 
-Passive TLS handshake sniffer written in Go using `github.com/google/gopacket`. It captures TCP traffic on a network interface (or reads an offline `.pcap` file), reassembles TCP streams, parses TLS `ClientHello` and `ServerHello` messages, and outputs negotiated TLS versions and cipher suites in CryptoBOM-Guard's JSON format.
+**Find out which TLS versions and cipher suites are really in use on your network, without touching the traffic.**
 
-## Project Structure
+This Go tool listens passively (live interface or `.pcap` file), reassembles TCP streams with [`gopacket`](https://github.com/google/gopacket), reads the TLS `ClientHello` and `ServerHello` messages, and writes the results as CryptoBOM-Guard JSON.
 
-```text
-tlssniffer/
-  main.go          CLI flags, signal handling, entrypoint
-  capture.go       pcap handle setup and tcpassembly stream factory
-  parser.go        TLS record & ClientHello/ServerHello parsing
-  ciphers.go       IANA cipher suite table, GREASE/weak cipher helpers
-  output.go        JSON finding model, deduplication, atomic writer
-  parser_test.go   Unit tests for ClientHello, ServerHello, chunking, HRR
-  scripts/test.sh  End-to-end test using OpenSSL s_server / s_client
-  go.mod           Go module definition
+```
+interface / .pcap → TCP reassembly → Hello parsing → deduplication → tls_findings.json
 ```
 
-## Installation (Ubuntu Linux / WSL2)
+## Quick start
 
-Install Go, `libpcap` headers (required by `gopacket/pcap`), OpenSSL, and `tcpdump`:
+Tested setup: Ubuntu Linux or WSL2.
 
 ```bash
+# 1. Install dependencies
 sudo apt update
 sudo apt install -y golang-go libpcap-dev openssl tcpdump
-```
 
-Fetch Go module dependencies inside `tlssniffer/`:
-
-```bash
+# 2. Build
 cd tlssniffer
 go mod tidy
-```
-
-## Build and Unit Tests
-
-```bash
 go build -o tls-sniffer .
-go vet ./...
-go test -v ./...
-```
 
-## Usage
-
-Live capture (requires `sudo` or `CAP_NET_RAW`/`CAP_NET_ADMIN` capabilities):
-
-```bash
+# 3. Capture on localhost port 4433
 sudo ./tls-sniffer -i lo -port 4433 -o tls_findings.json
 ```
 
-Offline `.pcap` analysis (no `sudo` required):
+Press `Ctrl+C` to stop. The final results are saved on exit.
+
+## Ways to run it
+
+**Live capture** needs root or the `CAP_NET_RAW` / `CAP_NET_ADMIN` capabilities. To avoid running with `sudo` each time:
+
+```bash
+sudo setcap cap_net_raw,cap_net_admin=eip ./tls-sniffer
+./tls-sniffer -i lo -port 4433
+```
+
+**Offline analysis** of a capture file needs no special privileges:
 
 ```bash
 ./tls-sniffer -r capture.pcap -port 4433 -o tls_findings.json
 ```
 
-### Flags
-
-| Flag | Default | Description |
-| --- | --- | --- |
-| `-i` | `lo` | Network interface to capture on |
+| Option | Default | What it does |
+|---|---|---|
+| `-i` | `lo` | Interface to listen on |
 | `-port` | `4433` | TCP port to watch (BPF filter `tcp port <port>`) |
-| `-o` | `tls_findings.json` | Output JSON file path |
-| `-r` | `""` | Optional offline `.pcap` file path (`pcap.OpenOffline`) |
+| `-o` | `tls_findings.json` | Where to write findings |
+| `-r` | *(empty)* | Read from a `.pcap` file instead of an interface |
 
-The output JSON file is rewritten whenever a new finding is discovered and finalized on `SIGINT`/`SIGTERM` (Ctrl+C) or EOF of a `.pcap` file.
+The output file is rewritten each time a new finding appears, and finalized on `SIGINT`, `SIGTERM` or end of the `.pcap` file.
 
-## End-to-End Test
-
-```bash
-chmod +x scripts/test.sh
-./scripts/test.sh
-```
-
-The script generates a temporary self-signed certificate, starts `openssl s_server` on port `4433`, runs `tls-sniffer` on `lo`, performs a TLS 1.2 and a TLS 1.3 handshake via `openssl s_client`, stops the sniffer with `SIGINT`, and verifies `tls_findings.json` contains both `TLSv1.2` and `TLSv1.3` findings (`PASS`/`FAIL`).
-
-## JSON Output Format
+## Understanding the output
 
 ```json
 [
@@ -89,22 +67,65 @@ The script generates a temporary self-signed certificate, starts `openssl s_serv
 ]
 ```
 
-### Field Rules
+| Field | Meaning |
+|---|---|
+| `source` | Always `"tls"` |
+| `algorithm` | What was seen (see below) |
+| `key_size` | Symmetric key length in bits, or `null` if it can't be derived from the cipher name |
+| `location` | Server `ip:port` |
+| `service` | SNI hostname from the `ClientHello`, or `null` |
+| `confidence` | `high`, `medium` or `low` |
 
-- `source`: Always `"tls"`.
-- `algorithm`: `"<version> <chosen cipher suite>"` for negotiated connections, `"OFFERED <cipher>"` for weak client-offered ciphers (`RC4`, `3DES`, `NULL`, `EXPORT`, `DES`), or `"OFFERED <version> <suites...>"` when only `ClientHello` was observed.
-- `key_size`: Symmetric key bit length derived from the cipher name (`AES_128` -> `128`, `AES_256` -> `256`, `CHACHA20` -> `256`, `3DES` -> `168`), otherwise `null`.
-- `location`: Server `"ip:port"`.
-- `service`: SNI hostname from `ClientHello` if present, otherwise `null`.
-- `confidence`:
-  - `"high"`: `ServerHello` parsed and TLS version determined (including TLS 1.3 `supported_versions` extension `0x0304`, while ignoring `HelloRetryRequest`).
-  - `"medium"`: Only `ClientHello` was seen, or weak cipher offered by the client.
-  - `"low"`: Truncated or partially parsed TLS handshake.
-- Findings are deduplicated by `(algorithm, location)` (version, cipher, server address).
+### `algorithm` formats
 
-## Known Limitations
+| Format | When you see it |
+|---|---|
+| `<version> <cipher>` | The connection was negotiated |
+| `OFFERED <cipher>` | A client offered a weak cipher (RC4, 3DES, DES, NULL, EXPORT) |
+| `OFFERED <version> <suites...>` | Only the `ClientHello` was observed |
 
-- **Encrypted TLS 1.3 handshake messages**: Messages sent after `ServerHello` (such as `EncryptedExtensions`, `Certificate`, and `Finished`) are encrypted in TLS 1.3 and are not parsed passively.
-- **Transport protocol scope**: Only IPv4 and IPv6 TCP traffic matching `tcp port <port>` is analyzed (no UDP/QUIC/DTLS).
-- **Root privileges**: Live packet capture requires `sudo` (or Linux capabilities on the compiled binary); use `-r capture.pcap` for unprivileged offline analysis.
-- **Handshake visibility**: Connections already in progress before the sniffer starts have no `ClientHello`/`ServerHello` visible and will not be reported.
+### Confidence levels
+
+- **high:** the `ServerHello` was parsed and the version determined. TLS 1.3 is identified through the `supported_versions` extension (`0x0304`), and `HelloRetryRequest` is ignored.
+- **medium:** only the `ClientHello` was seen, or the client offered a weak cipher.
+- **low:** the handshake was truncated or only partly parsed.
+
+Key sizes follow the cipher name: AES-128 → 128, AES-256 → 256, ChaCha20 → 256, 3DES → 168. Findings are deduplicated by `(algorithm, location)`.
+
+## What it can't see
+
+- **Encrypted TLS 1.3 messages.** `EncryptedExtensions`, `Certificate` and `Finished` are not parsed.
+- **Non-TCP traffic.** UDP, QUIC and DTLS are ignored. Only TCP over IPv4 or IPv6 on the chosen port is analyzed.
+- **Connections already open.** If the handshake happened before the sniffer started, the connection is not reported.
+
+## Testing
+
+Unit tests cover `ClientHello` and `ServerHello` parsing, chunked input and `HelloRetryRequest`:
+
+```bash
+go vet ./...
+go test -v ./...
+```
+
+The end-to-end test runs real handshakes:
+
+```bash
+chmod +x scripts/test.sh
+./scripts/test.sh
+```
+
+It creates a temporary self-signed certificate, starts `openssl s_server` on port 4433, runs the sniffer on `lo`, and connects once with TLS 1.2 and once with TLS 1.3. It reports **PASS** if both versions appear in `tls_findings.json`, otherwise **FAIL**.
+
+## Code layout
+
+```
+tlssniffer/
+├── main.go          CLI flags, signal handling, entrypoint
+├── capture.go       pcap handle and tcpassembly stream factory
+├── parser.go        TLS record, ClientHello and ServerHello parsing
+├── ciphers.go       IANA cipher suite table, GREASE and weak cipher helpers
+├── output.go        Finding model, deduplication, atomic writer
+├── parser_test.go   Parser unit tests
+├── scripts/test.sh  End-to-end test with OpenSSL
+└── go.mod           Go module definition
+```
