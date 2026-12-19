@@ -40,7 +40,7 @@ openssl req -x509 -newkey rsa:2048 -nodes \
     -days 30 -subj "/CN=localhost" >/dev/null 2>&1
 
 rm -f "$OUT_FILE"
-# Refresh sudo credentials upfront so backgrounded capture can be started and signaled cleanly.
+
 echo "[3/6] Starting openssl s_server on port $PORT..."
 openssl s_server -accept "$PORT" -cert "$CERT_FILE" -key "$KEY_FILE" -www >/dev/null 2>&1 &
 SERVER_PID=$!
@@ -50,7 +50,7 @@ echo "[4/6] Starting tls-sniffer on loopback interface..."
 sudo "$BIN" -i lo -port "$PORT" -o "$OUT_FILE" &
 SNIFFER_PID=$!
 sleep 1
-# Refresh sudo credentials upfront so backgrounded capture can be started and signaled cleanly.
+
 echo "[5/6] Running TLS 1.2 and TLS 1.3 test connections..."
 (printf "GET / HTTP/1.0\r\n\r\n"; sleep 0.5) | \
     openssl s_client -connect "localhost:$PORT" -tls1_2 >/dev/null 2>&1 || true
@@ -59,7 +59,7 @@ echo "[5/6] Running TLS 1.2 and TLS 1.3 test connections..."
     openssl s_client -connect "localhost:$PORT" -tls1_3 >/dev/null 2>&1 || true
 
 sleep 1
-# Refresh sudo credentials upfront so backgrounded capture can be started and signaled cleanly.
+
 echo "[6/6] Stopping tls-sniffer with SIGINT and verifying $OUT_FILE..."
 sudo kill -INT "$SNIFFER_PID"
 wait "$SNIFFER_PID" || true
