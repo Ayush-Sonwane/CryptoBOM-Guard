@@ -26,13 +26,13 @@ type Config struct {
 	OutputFile string
 	PcapFile   string
 }
-
+// Config holds runtime options for the TLS sniffer.
 type tlsStreamFactory struct {
 	store     *FindingStore
 	watchPort uint16
 	wg        *sync.WaitGroup
 }
-
+// Config holds runtime options for the TLS sniffer.
 type tlsStream struct {
 	netFlow       gopacket.Flow
 	transportFlow gopacket.Flow
@@ -45,7 +45,7 @@ type tlsStream struct {
 	wg            *sync.WaitGroup
 	r             tcpreader.ReaderStream
 }
-
+// Config holds runtime options for the TLS sniffer.
 func (f *tlsStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassembly.Stream {
 	srcIP, dstIP := endpointsToStrings(netFlow)
 	srcPort, dstPort := endpointsToPorts(transportFlow)
