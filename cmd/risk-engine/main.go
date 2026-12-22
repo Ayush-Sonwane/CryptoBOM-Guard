@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -38,12 +39,23 @@ type ScoredFinding struct {
 	Replacement string  `json:"replacement"`
 }
 
+// PatternAlias maps composite algorithm strings (e.g. AES-128-GCM, AES-256-CBC)
+// to a canonical algorithm name and optional key size capture group.
+type PatternAlias struct {
+	Regex        string `yaml:"regex"`
+	Algorithm    string `yaml:"algorithm"`
+	KeySizeGroup int    `yaml:"key_size_group"`
+
+	re *regexp.Regexp
+}
+
 // Policy defines the YAML-driven risk scoring configuration.
 type Policy struct {
-	RiskLevels []string          `yaml:"risk_levels"`
-	Default    Outcome           `yaml:"default"`
-	Aliases    map[string]string `yaml:"aliases"`
-	Rules      []Rule            `yaml:"rules"`
+	RiskLevels     []string          `yaml:"risk_levels"`
+	Default        Outcome           `yaml:"default"`
+	Aliases        map[string]string `yaml:"aliases"`
+	PatternAliases []PatternAlias    `yaml:"pattern_aliases"`
+	Rules          []Rule            `yaml:"rules"`
 
 	levelSet map[string]bool
 	aliasMap map[string]string
@@ -135,6 +147,24 @@ func (p *Policy) compile() error {
 		p.aliasMap[normalizeKey(k)] = v
 	}
 
+	for i := range p.PatternAliases {
+		pa := &p.PatternAliases[i]
+		if strings.TrimSpace(pa.Regex) == "" {
+			return fmt.Errorf("pattern_aliases[%d] has an empty regex", i)
+		}
+		if strings.TrimSpace(pa.Algorithm) == "" {
+			return fmt.Errorf("pattern_aliases[%d] has an empty algorithm", i)
+		}
+		re, err := regexp.Compile(pa.Regex)
+		if err != nil {
+			return fmt.Errorf("pattern_aliases[%d] has invalid regex %q: %w", i, pa.Regex, err)
+		}
+		if pa.KeySizeGroup < 0 || pa.KeySizeGroup > re.NumSubexp() {
+			return fmt.Errorf("pattern_aliases[%d] key_size_group %d out of range (regex has %d groups)", i, pa.KeySizeGroup, re.NumSubexp())
+		}
+		pa.re = re
+	}
+
 	for i := range p.Rules {
 		r := &p.Rules[i]
 		label := r.Name
@@ -201,14 +231,36 @@ func (p *Policy) compile() error {
 
 // CanonicalAlgorithm resolves aliases case-insensitively (ignoring spaces and underscores).
 func (p *Policy) CanonicalAlgorithm(raw string) string {
-	norm := normalizeKey(raw)
-	if canonical, ok := p.aliasMap[norm]; ok {
-		return canonical
-	}
-	return strings.TrimSpace(raw)
+	alg, _ := p.resolveAlgorithm(raw)
+	return alg
 }
 
-func (r *Rule) matches(f InputFinding, canonicalAlg string) bool {
+// resolveAlgorithm maps raw algorithm strings through aliases and pattern_aliases,
+// returning the canonical name and an optional key size inferred from the name.
+func (p *Policy) resolveAlgorithm(raw string) (string, *int) {
+	norm := normalizeKey(raw)
+	if canonical, ok := p.aliasMap[norm]; ok {
+		return canonical, nil
+	}
+	trimmed := strings.TrimSpace(raw)
+	for i := range p.PatternAliases {
+		pa := &p.PatternAliases[i]
+		matches := pa.re.FindStringSubmatch(trimmed)
+		if matches == nil {
+			continue
+		}
+		var inferred *int
+		if pa.KeySizeGroup > 0 && matches[pa.KeySizeGroup] != "" {
+			if bits, err := strconv.Atoi(matches[pa.KeySizeGroup]); err == nil && bits > 0 {
+				inferred = &bits
+			}
+		}
+		return pa.Algorithm, inferred
+	}
+	return trimmed, nil
+}
+
+func (r *Rule) matches(f InputFinding, canonicalAlg string, effectiveKeySize *int) bool {
 	if r.algSet != nil && !r.algSet[normalizeKey(canonicalAlg)] {
 		return false
 	}
@@ -216,18 +268,18 @@ func (r *Rule) matches(f InputFinding, canonicalAlg string) bool {
 		return false
 	}
 	if r.Match.KeySizeNull != nil {
-		isNull := f.KeySize == nil
+		isNull := effectiveKeySize == nil
 		if isNull != *r.Match.KeySizeNull {
 			return false
 		}
 	}
 	if r.Match.KeySizeLt != nil {
-		if f.KeySize == nil || *f.KeySize >= *r.Match.KeySizeLt {
+		if effectiveKeySize == nil || *effectiveKeySize >= *r.Match.KeySizeLt {
 			return false
 		}
 	}
 	if r.Match.KeySizeGte != nil {
-		if f.KeySize == nil || *f.KeySize < *r.Match.KeySizeGte {
+		if effectiveKeySize == nil || *effectiveKeySize < *r.Match.KeySizeGte {
 			return false
 		}
 	}
@@ -251,11 +303,15 @@ func (r *Rule) matches(f InputFinding, canonicalAlg string) bool {
 
 // Score evaluates a single finding against the policy (first matching rule wins).
 func (p *Policy) Score(f InputFinding) ScoredFinding {
-	canonical := p.CanonicalAlgorithm(f.Algorithm)
+	canonical, inferredSize := p.resolveAlgorithm(f.Algorithm)
+	effectiveKeySize := f.KeySize
+	if effectiveKeySize == nil {
+		effectiveKeySize = inferredSize
+	}
 	outcome := p.Default
 
 	for i := range p.Rules {
-		if p.Rules[i].matches(f, canonical) {
+		if p.Rules[i].matches(f, canonical, effectiveKeySize) {
 			outcome = Outcome{
 				Risk:        p.Rules[i].Risk,
 				Reason:      p.Rules[i].Reason,

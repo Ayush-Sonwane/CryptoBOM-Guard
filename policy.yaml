@@ -36,6 +36,25 @@ aliases:
   TLSV13: TLSv1.3
   SSLV3: SSLv3
 
+# Regex-based aliases that normalize composite names (e.g. AES-128-GCM, AES-256-CBC)
+# and extract embedded key sizes when the finding's key_size field is null.
+pattern_aliases:
+  - regex: '(?i)^AES[-_ ]?(\d{3})(?:[-_ ].*)?$'
+    algorithm: AES
+    key_size_group: 1
+  - regex: '(?i)^AES[-_ ](?:GCM|CBC|CTR|CCM|ECB|OFB|CFB).*$'
+    algorithm: AES
+    key_size_group: 0
+  - regex: '(?i)^RSA[-_ ]?(\d{3,4})$'
+    algorithm: RSA
+    key_size_group: 1
+  - regex: '(?i)^(?:3DES|DESEDE|TDES)[-_ ].*$'
+    algorithm: 3DES
+    key_size_group: 0
+  - regex: '(?i)^DES[-_ ](?:CBC|ECB|OFB|CFB).*$'
+    algorithm: DES
+    key_size_group: 0
+
 rules:
   # Context-specific password hashing rule placed BEFORE generic MD5/SHA-1 rules.
   # NOTE: This only works if the file path or name hints at password hashing,

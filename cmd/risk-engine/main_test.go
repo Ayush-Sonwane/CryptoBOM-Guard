@@ -439,3 +439,54 @@ func TestParseArgsBothOrders(t *testing.T) {
 		t.Fatalf("flags-first failed: in=%q pol=%q out=%q err=%v", in, pol, out, err)
 	}
 }
+
+func TestCompositeAlgorithmNamesWithEmbeddedKeySize(t *testing.T) {
+	policy, err := LoadPolicy(filepath.Join("..", "..", "policy.yaml"))
+	if err != nil {
+		t.Fatalf("LoadPolicy failed: %v", err)
+	}
+
+	cases := []struct {
+		alg      string
+		keySize  *int
+		wantRisk string
+	}{
+		{"AES-128-GCM", nil, "low"},
+		{"AES-128-CBC", nil, "low"},
+		{"AES_128_CTR", nil, "low"},
+		{"AES128", nil, "low"},
+		{"AES-192-GCM", nil, "low"},
+		{"AES-256-CBC", nil, "safe"},
+		{"AES-256-GCM", nil, "safe"},
+		{"AES_256_ECB", nil, "safe"},
+		{"AES256", nil, "safe"},
+		{"AES-GCM", nil, "low"},
+		{"RSA-1024", nil, "critical"},
+		{"RSA-2048", nil, "medium"},
+		{"RSA-4096", nil, "medium"},
+		{"DES-CBC", nil, "critical"},
+		{"3DES-CBC", nil, "high"},
+		// Ensure hash names with trailing bit lengths are not misclassified.
+		{"SHA-1", nil, "high"},
+		{"SHA-256", nil, "safe"},
+		{"SHA-384", nil, "safe"},
+		{"SHA-512", nil, "safe"},
+	}
+
+	for _, tc := range cases {
+		got := policy.Score(InputFinding{
+			Source:     "ast",
+			Algorithm:  tc.alg,
+			KeySize:    tc.keySize,
+			Location:   "app/crypto.py:12",
+			Confidence: "high",
+		})
+		if got.Risk != tc.wantRisk {
+			t.Errorf("%s (key_size=%v): got risk %q, want %q (reason=%q)", tc.alg, tc.keySize, got.Risk, tc.wantRisk, got.Reason)
+		}
+		// Original algorithm field must remain unchanged in output.
+		if got.Algorithm != tc.alg {
+			t.Errorf("%s: output algorithm mutated to %q", tc.alg, got.Algorithm)
+		}
+	}
+}
