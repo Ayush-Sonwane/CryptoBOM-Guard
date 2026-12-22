@@ -59,7 +59,7 @@ rules:
   # extra, team to confirm
   - name: broken-null
     match:
-      algorithm: [NULL]
+      algorithm: ["NULL"]
     risk: critical
     reason: "NULL cipher mein encryption bilkul nahi hota (plaintext traffic)"
     replacement: "AES-256-GCM use karo"

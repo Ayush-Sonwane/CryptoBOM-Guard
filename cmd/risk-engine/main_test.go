@@ -253,6 +253,117 @@ rules:
 	if _, err := ParsePolicy([]byte(badYAML)); err == nil {
 		t.Error("expected error for malformed YAML")
 	}
+
+	unquotedNull := `
+risk_levels: [critical, safe]
+default: { risk: safe, reason: "ok", replacement: "none" }
+rules:
+  - name: broken-null
+    match: { algorithm: [NULL] }
+    risk: critical
+    reason: "null cipher"
+    replacement: "AES-256-GCM"
+`
+	if _, err := ParsePolicy([]byte(unquotedNull)); err == nil {
+		t.Error("expected error for unquoted YAML [NULL] algorithm entry")
+	}
+
+	emptyAlgList := `
+risk_levels: [critical, safe]
+default: { risk: safe, reason: "ok", replacement: "none" }
+rules:
+  - name: empty-list
+    match: { algorithm: [] }
+    risk: critical
+    reason: "oops"
+    replacement: "fix"
+`
+	if _, err := ParsePolicy([]byte(emptyAlgList)); err == nil {
+		t.Error("expected error for empty algorithm list")
+	}
+
+	emptyAlgItem := `
+risk_levels: [critical, safe]
+default: { risk: safe, reason: "ok", replacement: "none" }
+rules:
+  - name: empty-item
+    match: { algorithm: [""] }
+    risk: critical
+    reason: "oops"
+    replacement: "fix"
+`
+	if _, err := ParsePolicy([]byte(emptyAlgItem)); err == nil {
+		t.Error("expected error for empty string algorithm entry")
+	}
+
+	noMatch := `
+risk_levels: [critical, safe]
+default: { risk: safe, reason: "ok", replacement: "none" }
+rules:
+  - name: catch-all
+    match: {}
+    risk: critical
+    reason: "oops"
+    replacement: "fix"
+`
+	if _, err := ParsePolicy([]byte(noMatch)); err == nil {
+		t.Error("expected error for rule with no effective match condition")
+	}
+}
+
+func TestRealPolicyAgainstSampleFindings(t *testing.T) {
+	policyPath := filepath.Join("..", "..", "policy.yaml")
+	samplePath := filepath.Join("..", "..", "testdata", "sample_findings.json")
+
+	policy, err := LoadPolicy(policyPath)
+	if err != nil {
+		t.Fatalf("LoadPolicy(%q) failed: %v", policyPath, err)
+	}
+
+	raw, err := os.ReadFile(samplePath)
+	if err != nil {
+		t.Fatalf("ReadFile(%q) failed: %v", samplePath, err)
+	}
+
+	var inputs []InputFinding
+	if err := json.Unmarshal(raw, &inputs); err != nil {
+		t.Fatalf("json.Unmarshal failed: %v", err)
+	}
+
+	scored := policy.ScoreAll(inputs)
+	byID := make(map[string]ScoredFinding, len(scored))
+	for _, s := range scored {
+		byID[s.ID] = s
+	}
+
+	want := map[string]string{
+		"F-001": "high",     // SHA-1 in auth/login.py:10 (password rule)
+		"F-002": "high",     // MD5
+		"F-003": "critical", // DES
+		"F-004": "critical", // RSA 1024
+		"F-005": "high",     // TLSv1.0
+		"F-006": "medium",   // ECDH
+		"F-007": "low",      // AES 128
+		"F-008": "safe",     // AES 256
+		"F-009": "safe",     // ML-KEM
+		"F-010": "high",     // SHA1 alias -> SHA-1
+		"F-011": "safe",     // TLSv1.3
+	}
+
+	for id, wantRisk := range want {
+		got, ok := byID[id]
+		if !ok {
+			t.Errorf("missing finding %s in scored output", id)
+			continue
+		}
+		if got.Risk != wantRisk {
+			t.Errorf("%s (%s): got risk %q, want %q (reason=%q)", id, got.Algorithm, got.Risk, wantRisk, got.Reason)
+		}
+	}
+
+	if got := byID["F-001"]; !strings.Contains(got.Replacement, "Argon2id") || !strings.Contains(got.Replacement, "bcrypt") {
+		t.Errorf("F-001 expected Argon2id/bcrypt replacement, got %q", got.Replacement)
+	}
 }
 
 func TestExistingIDRiskAndExtraFields(t *testing.T) {

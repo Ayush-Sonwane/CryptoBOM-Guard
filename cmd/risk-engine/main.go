@@ -145,11 +145,34 @@ func (p *Policy) compile() error {
 			return fmt.Errorf("rule %q has unknown risk level %q (allowed: %v)", label, r.Risk, p.RiskLevels)
 		}
 
+		if r.Match.Algorithm != nil && len(r.Match.Algorithm) == 0 {
+			return fmt.Errorf("rule %q has an empty algorithm list", label)
+		}
+
 		if len(r.Match.Algorithm) > 0 {
 			r.algSet = make(map[string]bool, len(r.Match.Algorithm))
 			for _, a := range r.Match.Algorithm {
+				if strings.TrimSpace(a) == "" {
+					return fmt.Errorf("rule %q has an empty algorithm entry (if you meant NULL, quote it as \"NULL\")", label)
+				}
 				r.algSet[normalizeKey(p.CanonicalAlgorithm(a))] = true
 			}
+		}
+
+		if r.Match.Source != "" && strings.TrimSpace(r.Match.Source) == "" {
+			return fmt.Errorf("rule %q has a whitespace-only source condition", label)
+		}
+
+		hasMatchCondition := len(r.Match.Algorithm) > 0 ||
+			r.Match.AlgorithmRegex != "" ||
+			r.Match.KeySizeLt != nil ||
+			r.Match.KeySizeGte != nil ||
+			r.Match.KeySizeNull != nil ||
+			strings.TrimSpace(r.Match.Source) != "" ||
+			r.Match.LocationRegex != "" ||
+			r.Match.ServiceRegex != ""
+		if !hasMatchCondition {
+			return fmt.Errorf("rule %q has no effective match condition", label)
 		}
 
 		var err error
