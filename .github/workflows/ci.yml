@@ -16,10 +16,18 @@ jobs:
     name: Go checks (gofmt, vet, test, risk_test.sh)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
+      - name: Checkout (SHA-256 repo compatible)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git init --object-format=sha256 .
+            git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+            git fetch --depth 1 origin "${{ github.sha }}"
+            git checkout --detach FETCH_HEAD
+          else
+            git clone --branch "${{ github.ref_name }}" --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" .
+          fi
 
       - name: Install libpcap-dev
         run: sudo apt-get update && sudo apt-get install -y libpcap-dev
@@ -71,10 +79,19 @@ jobs:
       run:
         working-directory: ast-scanner
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
+      - name: Checkout (SHA-256 repo compatible)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git init --object-format=sha256 .
+            git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+            git fetch --depth 1 origin "${{ github.sha }}"
+            git checkout --detach FETCH_HEAD
+          else
+            git clone --branch "${{ github.ref_name }}" --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" .
+          fi
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
