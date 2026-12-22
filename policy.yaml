@@ -11,8 +11,8 @@ risk_levels:
 
 default:
   risk: medium
-  reason: "Unknown algorithm hai, policy mein iske liye rule nahi mila"
-  replacement: "Team se confirm karke policy.yaml mein rule add karo"
+  reason: "Unknown algorithm; no matching rule found in policy.yaml"
+  replacement: "Review with the security team and add an explicit rule to policy.yaml"
 
 # Variant -> canonical algorithm name.
 # Matched case-insensitively after removing spaces and underscores.
@@ -64,70 +64,70 @@ rules:
       algorithm: [MD5, SHA-1]
       location_regex: '(?i)(^|[/\\._-])(password|passwd|pwd|auth|login)($|[/\\._:-])'
     risk: high
-    reason: "MD5 ya SHA-1 password hashing ke liye unsafe hai (fast brute-force possible)"
-    replacement: "Password hashing ke liye Argon2id ya bcrypt use karo, sirf SHA-256 nahi"
+    reason: "MD5 and SHA-1 are unsafe for password hashing because they allow fast brute-force attacks"
+    replacement: "Use Argon2id or bcrypt for password hashing instead of SHA-256"
 
   # extra, team to confirm
   - name: broken-rc4
     match:
       algorithm: [RC4]
     risk: critical
-    reason: "RC4 completely broken hai (keystream biases aur recovery attacks)"
-    replacement: "AES-256-GCM ya ChaCha20-Poly1305 use karo"
+    reason: "RC4 is cryptographically broken due to severe keystream biases and recovery attacks"
+    replacement: "Use AES-256-GCM or ChaCha20-Poly1305"
 
   # extra, team to confirm
   - name: broken-null
     match:
       algorithm: ["NULL"]
     risk: critical
-    reason: "NULL cipher mein encryption bilkul nahi hota (plaintext traffic)"
-    replacement: "AES-256-GCM use karo"
+    reason: "NULL cipher provides no encryption and sends traffic in plaintext"
+    replacement: "Use AES-256-GCM"
 
   # extra, team to confirm
   - name: broken-sslv3
     match:
       algorithm: [SSLv3]
     risk: critical
-    reason: "SSLv3 POODLE attack ke liye vulnerable aur deprecated hai"
-    replacement: "TLS 1.3 use karo"
+    reason: "SSLv3 is deprecated and vulnerable to POODLE attacks"
+    replacement: "Upgrade to TLS 1.3"
 
   # --- Critical ---
   - name: critical-des
     match:
       algorithm: [DES]
     risk: critical
-    reason: "DES key sirf 56 bits ki hai, brute-force se turant toot jaati hai"
-    replacement: "AES-256-GCM use karo"
+    reason: "DES uses only a 56-bit key and can be brute-forced trivially"
+    replacement: "Use AES-256-GCM"
 
   - name: critical-rsa-short
     match:
       algorithm: [RSA]
       key_size_lt: 2048
     risk: critical
-    reason: "RSA key 2048 bits se chhoti hai"
-    replacement: "Abhi RSA-3072; aage ML-KEM / ML-DSA"
+    reason: "RSA key size is smaller than 2048 bits"
+    replacement: "Upgrade to RSA-3072 immediately, then migrate to ML-KEM / ML-DSA"
 
   # --- High ---
   - name: high-weak-hash
     match:
       algorithm: [MD5, SHA-1]
     risk: high
-    reason: "MD5 / SHA-1 mein collision attacks possible hain"
-    replacement: "SHA-256 ya SHA-3 use karo"
+    reason: "MD5 and SHA-1 are vulnerable to practical collision attacks"
+    replacement: "Use SHA-256 or SHA-3"
 
   - name: high-3des
     match:
       algorithm: [3DES]
     risk: high
-    reason: "3DES (Sweet32) 64-bit block cipher hai, deprecated hai"
-    replacement: "AES-256-GCM use karo"
+    reason: "3DES is a deprecated 64-bit block cipher vulnerable to Sweet32 attacks"
+    replacement: "Use AES-256-GCM"
 
   - name: high-old-tls
     match:
       algorithm: [TLSv1.0, TLSv1.1]
     risk: high
-    reason: "TLSv1.0 / TLSv1.1 deprecated aur known attacks ke liye vulnerable hain"
-    replacement: "TLS 1.3 use karo"
+    reason: "TLSv1.0 and TLSv1.1 are deprecated and vulnerable to known protocol attacks"
+    replacement: "Upgrade to TLS 1.3"
 
   # --- Medium (quantum-vulnerable) ---
   - name: medium-rsa-ge-2048
@@ -135,30 +135,30 @@ rules:
       algorithm: [RSA]
       key_size_gte: 2048
     risk: medium
-    reason: "RSA quantum computers (Shor's algorithm) se vulnerable hai"
-    replacement: "Abhi RSA-3072; aage ML-KEM (FIPS 203) / ML-DSA (FIPS 204)"
+    reason: "RSA is vulnerable to quantum computers running Shor's algorithm"
+    replacement: "Use RSA-3072 now; plan migration to ML-KEM (FIPS 203) / ML-DSA (FIPS 204)"
 
   - name: medium-rsa-unknown-size
     match:
       algorithm: [RSA]
       key_size_null: true
     risk: medium
-    reason: "RSA quantum-vulnerable hai (key size unknown hai, verify karo)"
-    replacement: "Abhi RSA-3072; aage ML-KEM (FIPS 203) / ML-DSA (FIPS 204)"
+    reason: "RSA is quantum-vulnerable and the key size is unknown; verify it is at least 2048 bits"
+    replacement: "Use RSA-3072 now; plan migration to ML-KEM (FIPS 203) / ML-DSA (FIPS 204)"
 
   - name: medium-pq-signature
     match:
       algorithm: [ECDSA, Ed25519]
     risk: medium
-    reason: "Elliptic curve signature quantum-vulnerable hai"
-    replacement: "ML-DSA (FIPS 204) ki taraf migrate karo"
+    reason: "Elliptic-curve signature algorithms are vulnerable to quantum computers"
+    replacement: "Plan migration to ML-DSA (FIPS 204)"
 
   - name: medium-pq-kex
     match:
       algorithm: [ECDH, DH]
     risk: medium
-    reason: "Key exchange quantum-vulnerable hai (harvest now, decrypt later risk)"
-    replacement: "ML-KEM (FIPS 203) ki taraf migrate karo"
+    reason: "Classical key exchange is quantum-vulnerable (harvest-now, decrypt-later risk)"
+    replacement: "Plan migration to ML-KEM (FIPS 203)"
 
   # --- Low ---
   - name: low-aes-lt-256
@@ -166,16 +166,16 @@ rules:
       algorithm: [AES]
       key_size_lt: 256
     risk: low
-    reason: "AES-128 Grover's algorithm ke against kam quantum margin deta hai"
-    replacement: "Long-term data ke liye AES-256"
+    reason: "AES with a key size below 256 bits offers a smaller margin against Grover's algorithm"
+    replacement: "Prefer AES-256 for long-term data protection"
 
   - name: low-aes-unknown-size
     match:
       algorithm: [AES]
       key_size_null: true
     risk: low
-    reason: "AES key size unknown hai; 128-bit ho sakta hai"
-    replacement: "Long-term data ke liye AES-256"
+    reason: "AES key size is unknown and may be 128-bit"
+    replacement: "Verify key size and prefer AES-256 for long-term data protection"
 
   # --- Safe ---
   - name: safe-aes-256
@@ -183,33 +183,33 @@ rules:
       algorithm: [AES]
       key_size_gte: 256
     risk: safe
-    reason: "AES-256 quantum-resistant symmetric cipher hai"
-    replacement: "Koi change nahi"
+    reason: "AES-256 is a strong quantum-resistant symmetric cipher"
+    replacement: "No change required"
 
   - name: safe-hashes
     match:
       algorithm: [SHA-256, SHA-384, SHA-512]
     risk: safe
-    reason: "Strong cryptographic hash algorithm hai"
-    replacement: "Koi change nahi"
+    reason: "Strong cryptographic hash algorithm"
+    replacement: "No change required"
 
   - name: safe-chacha20
     match:
       algorithm: [CHACHA20]
     risk: safe
-    reason: "ChaCha20 (256-bit) quantum-resistant symmetric cipher hai"
-    replacement: "Koi change nahi"
+    reason: "ChaCha20 (256-bit) is a strong quantum-resistant symmetric cipher"
+    replacement: "No change required"
 
   - name: safe-pqc
     match:
       algorithm: [ML-KEM, ML-DSA]
     risk: safe
-    reason: "Post-quantum NIST standard algorithm hai"
-    replacement: "Koi change nahi"
+    reason: "NIST-standardized post-quantum cryptographic algorithm"
+    replacement: "No change required"
 
   - name: safe-modern-tls
     match:
       algorithm: [TLSv1.2, TLSv1.3]
     risk: safe
-    reason: "Modern TLS protocol version hai"
-    replacement: "Koi change nahi"
+    reason: "Modern supported TLS protocol version"
+    replacement: "No change required"
