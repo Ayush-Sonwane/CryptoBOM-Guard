@@ -442,13 +442,19 @@ func TestFindingStoreOutputAndDedupe(t *testing.T) {
 	store.RecordClientHello("127.0.0.1:50001", "127.0.0.1:4433", ch1)
 	store.RecordServerHandshake("127.0.0.1:4433", "127.0.0.1:50001", hs1)
 
-	// Connection 2: Duplicate ServerHello (same primitives, same server address) should dedupe.
+	// Connection 2: Duplicate ServerHello (same primitives, server address, and SNI) should dedupe.
+	ch2 := &ClientHelloInfo{
+		HighestVersion: 0x0304,
+		CipherSuites:   []uint16{0x1302},
+		SNI:            "svc.local",
+	}
 	hs2 := &ServerHandshakeInfo{
 		ServerHello: &ServerHelloInfo{
 			NegotiatedVersion: 0x0304,
 			CipherSuite:       0x1302,
 		},
 	}
+	store.RecordClientHello("127.0.0.1:50002", "127.0.0.1:4433", ch2)
 	store.RecordServerHandshake("127.0.0.1:4433", "127.0.0.1:50002", hs2)
 
 	// Connection 3: ClientHello only (no ServerHello, no weak cipher) is logged only.
@@ -907,7 +913,12 @@ func TestDedupeAndLateClientHelloServiceEnrichment(t *testing.T) {
 		}
 	}
 
-	// Re-recording the same finding with lower confidence must NOT downgrade it.
+	// Re-recording the same finding (same SNI) with lower confidence must NOT downgrade it.
+	store.RecordClientHello("10.0.0.1:56001", "10.0.0.5:443", &ClientHelloInfo{
+		HighestVersion: 0x0304,
+		CipherSuites:   []uint16{0x1302},
+		SNI:            "payments.internal",
+	})
 	store.RecordServerHandshake("10.0.0.5:443", "10.0.0.1:56001", &ServerHandshakeInfo{
 		ServerHello: &ServerHelloInfo{
 			NegotiatedVersion: 0x0304,
@@ -973,5 +984,81 @@ func TestConnEvictionAndBatchedWrites(t *testing.T) {
 	}
 	if store.ConnCount() != 0 {
 		t.Fatalf("expected 0 connections after EvictIdle, got %d", store.ConnCount())
+	}
+}
+
+func TestMultipleSNIsSurviveAndLateClientHelloRekeysSafely(t *testing.T) {
+	store := NewFindingStore("")
+
+	hs := &ServerHandshakeInfo{
+		ServerHello: &ServerHelloInfo{
+			NegotiatedVersion: 0x0304,
+			CipherSuite:       0x1302,
+			NamedGroup:        0x001D,
+		},
+	}
+
+	// Connection 1: normal SNI "alpha.local"
+	store.RecordClientHello("10.0.0.1:50001", "10.0.0.5:443", &ClientHelloInfo{
+		HighestVersion: 0x0304,
+		CipherSuites:   []uint16{0x1302},
+		SNI:            "alpha.local",
+	})
+	store.RecordServerHandshake("10.0.0.5:443", "10.0.0.1:50001", hs)
+	store.MarkStreamDone("10.0.0.1:50001", "10.0.0.5:443", false)
+	store.MarkStreamDone("10.0.0.5:443", "10.0.0.1:50001", true)
+
+	// Connection 2: server handshake FIRST, then late ClientHello with SNI "beta.local"
+	store.RecordServerHandshake("10.0.0.5:443", "10.0.0.2:50002", hs)
+	store.RecordClientHello("10.0.0.2:50002", "10.0.0.5:443", &ClientHelloInfo{
+		HighestVersion: 0x0304,
+		CipherSuites:   []uint16{0x1302},
+		SNI:            "beta.local",
+	})
+
+	// Expect 8 findings total: 4 for alpha.local + 4 for beta.local, and NO leftover null entries.
+	got := store.Findings()
+	if len(got) != 8 {
+		t.Fatalf("expected 8 findings (4 alpha.local + 4 beta.local), got %d: %+v", len(got), got)
+	}
+	alphaCount, betaCount, nullCount := 0, 0, 0
+	for _, f := range got {
+		switch {
+		case f.Service == nil:
+			nullCount++
+		case *f.Service == "alpha.local":
+			alphaCount++
+		case *f.Service == "beta.local":
+			betaCount++
+		}
+	}
+	if alphaCount != 4 || betaCount != 4 || nullCount != 0 {
+		t.Fatalf("unexpected service counts: alpha=%d beta=%d null=%d", alphaCount, betaCount, nullCount)
+	}
+
+	// Connection 3: genuine no-SNI connection that finishes, followed by Connection 4 with late SNI "gamma.local".
+	store.RecordServerHandshake("10.0.0.5:443", "10.0.0.3:50003", hs)
+	store.MarkStreamDone("10.0.0.3:50003", "10.0.0.5:443", false)
+	store.MarkStreamDone("10.0.0.5:443", "10.0.0.3:50003", true)
+
+	store.RecordServerHandshake("10.0.0.5:443", "10.0.0.4:50004", hs)
+	store.RecordClientHello("10.0.0.4:50004", "10.0.0.5:443", &ClientHelloInfo{
+		HighestVersion: 0x0304,
+		CipherSuites:   []uint16{0x1302},
+		SNI:            "gamma.local",
+	})
+
+	got = store.Findings()
+	gammaCount := 0
+	nullCount = 0
+	for _, f := range got {
+		if f.Service == nil {
+			nullCount++
+		} else if *f.Service == "gamma.local" {
+			gammaCount++
+		}
+	}
+	if nullCount != 4 || gammaCount != 4 {
+		t.Fatalf("expected confirmed null (4) and gamma.local (4) to both survive, got null=%d gamma=%d", nullCount, gammaCount)
 	}
 }

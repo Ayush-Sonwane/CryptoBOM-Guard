@@ -27,6 +27,7 @@ type dedupeKey struct {
 	hasKeySize bool
 	keySize    int
 	location   string
+	service    string // "" represents nil (unknown SNI)
 }
 
 func makeDedupeKey(f Finding) dedupeKey {
@@ -37,6 +38,9 @@ func makeDedupeKey(f Finding) dedupeKey {
 	if f.KeySize != nil {
 		k.hasKeySize = true
 		k.keySize = *f.KeySize
+	}
+	if f.Service != nil {
+		k.service = *f.Service
 	}
 	return k
 }
@@ -54,23 +58,27 @@ type connState struct {
 }
 
 // FindingStore correlates TLS handshakes across both TCP directions,
-// deduplicates findings by (algorithm, key_size, location), and persists them to JSON.
+// deduplicates findings by (algorithm, key_size, location, service), and persists them to JSON.
 type FindingStore struct {
-	mu         sync.Mutex
-	outputPath string
-	findings   []Finding
-	indexByKey map[dedupeKey]int
-	conns      map[string]*connState
-	dirty      bool
+	mu             sync.Mutex
+	outputPath     string
+	findings       []Finding
+	indexByKey     map[dedupeKey]int
+	conns          map[string]*connState
+	activeNoSNI    map[dedupeKey]map[*connState]bool
+	confirmedNoSNI map[dedupeKey]bool
+	dirty          bool
 }
 
 // NewFindingStore initializes a FindingStore that writes to outputPath.
 func NewFindingStore(outputPath string) *FindingStore {
 	return &FindingStore{
-		outputPath: outputPath,
-		findings:   make([]Finding, 0),
-		indexByKey: make(map[dedupeKey]int),
-		conns:      make(map[string]*connState),
+		outputPath:     outputPath,
+		findings:       make([]Finding, 0),
+		indexByKey:     make(map[dedupeKey]int),
+		conns:          make(map[string]*connState),
+		activeNoSNI:    make(map[dedupeKey]map[*connState]bool),
+		confirmedNoSNI: make(map[dedupeKey]bool),
 	}
 }
 
@@ -131,7 +139,47 @@ func (s *FindingStore) addOrUpdateFindingLocked(f Finding) (dedupeKey, bool) {
 func (s *FindingStore) addConnFindingLocked(cs *connState, f Finding) bool {
 	key, changed := s.addOrUpdateFindingLocked(f)
 	cs.trackFindingKey(key)
+	if key.service == "" {
+		owners, ok := s.activeNoSNI[key]
+		if !ok {
+			owners = make(map[*connState]bool)
+			s.activeNoSNI[key] = owners
+		}
+		owners[cs] = true
+	}
 	return changed
+}
+
+// removeFindingAtLocked deletes s.findings[idx] and shifts subsequent indexes in indexByKey.
+func (s *FindingStore) removeFindingAtLocked(idx int) {
+	oldKey := makeDedupeKey(s.findings[idx])
+	delete(s.indexByKey, oldKey)
+	s.findings = append(s.findings[:idx], s.findings[idx+1:]...)
+	for j := idx; j < len(s.findings); j++ {
+		s.indexByKey[makeDedupeKey(s.findings[j])] = j
+	}
+}
+
+// releaseConnLocked removes cs from activeNoSNI tracking; any no-SNI finding owned
+// by a connection that finished without an SNI becomes confirmed and is kept.
+func (s *FindingStore) releaseConnLocked(connKey string, cs *connState) {
+	hasSNI := cs.clientHello != nil && cs.clientHello.SNI != ""
+	for _, k := range cs.findingKeys {
+		if k.service != "" {
+			continue
+		}
+		if owners, ok := s.activeNoSNI[k]; ok {
+			delete(owners, cs)
+			if len(owners) == 0 {
+				delete(s.activeNoSNI, k)
+			}
+		}
+		if !hasSNI {
+			s.confirmedNoSNI[k] = true
+		}
+	}
+	s.finalizeConnLocked(cs)
+	delete(s.conns, connKey)
 }
 
 func confidenceRank(c string) int {
@@ -201,12 +249,40 @@ func (s *FindingStore) RecordClientHello(clientAddr, serverAddr string, ch *Clie
 	}
 
 	// If the server handshake arrived before the ClientHello (goroutine ordering),
-	// enrich every finding already recorded for this connection with the SNI service.
+	// re-key every no-SNI finding recorded for this connection to the new service.
+	// Only remove the old no-SNI entry when no other active or confirmed no-SNI
+	// connection relies on it.
 	if service != nil {
-		for _, key := range cs.findingKeys {
-			if idx, ok := s.indexByKey[key]; ok {
-				if s.findings[idx].Service == nil {
-					s.findings[idx].Service = copyStrPtr(service)
+		for i, oldKey := range cs.findingKeys {
+			if oldKey.service != "" {
+				continue
+			}
+			oldIdx, ok := s.indexByKey[oldKey]
+			if !ok {
+				continue
+			}
+			promoted := s.findings[oldIdx]
+			promoted.Service = copyStrPtr(service)
+			promoted.KeySize = copyIntPtr(promoted.KeySize)
+
+			// Detach cs from activeNoSNI tracking for oldKey.
+			if owners, exists := s.activeNoSNI[oldKey]; exists {
+				delete(owners, cs)
+				if len(owners) == 0 {
+					delete(s.activeNoSNI, oldKey)
+				}
+			}
+
+			newKey, upsertChanged := s.addOrUpdateFindingLocked(promoted)
+			if upsertChanged {
+				changed = true
+			}
+			cs.findingKeys[i] = newKey
+
+			// Remove the temporary no-SNI finding only if no other connection owns it.
+			if !s.confirmedNoSNI[oldKey] && len(s.activeNoSNI[oldKey]) == 0 {
+				if delIdx, stillThere := s.indexByKey[oldKey]; stillThere {
+					s.removeFindingAtLocked(delIdx)
 					changed = true
 				}
 			}
@@ -394,8 +470,7 @@ func (s *FindingStore) MarkStreamDone(srcAddr, dstAddr string, isServer bool) {
 		cs.clientDone = true
 	}
 	if cs.clientDone && cs.serverDone {
-		s.finalizeConnLocked(cs)
-		delete(s.conns, key)
+		s.releaseConnLocked(key, cs)
 	}
 }
 
@@ -409,8 +484,7 @@ func (s *FindingStore) EvictIdle(maxAge time.Duration) int {
 	evicted := 0
 	for key, cs := range s.conns {
 		if (cs.clientDone && cs.serverDone) || cs.lastSeen.Before(cutoff) {
-			s.finalizeConnLocked(cs)
-			delete(s.conns, key)
+			s.releaseConnLocked(key, cs)
 			evicted++
 		}
 	}
@@ -446,8 +520,7 @@ func (s *FindingStore) FinalizePending() {
 	defer s.mu.Unlock()
 
 	for key, cs := range s.conns {
-		s.finalizeConnLocked(cs)
-		delete(s.conns, key)
+		s.releaseConnLocked(key, cs)
 	}
 	if err := s.writeFileLocked(); err == nil {
 		s.dirty = false
