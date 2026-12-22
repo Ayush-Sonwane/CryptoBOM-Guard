@@ -920,3 +920,58 @@ func TestDedupeAndLateClientHelloServiceEnrichment(t *testing.T) {
 		t.Fatalf("expected confidence to remain high after duplicate low-confidence finding, got %+v", f)
 	}
 }
+
+func TestConnEvictionAndBatchedWrites(t *testing.T) {
+	outPath := filepath.Join(t.TempDir(), "batched.json")
+	store := NewFindingStore(outPath)
+
+	// Record a handshake and verify the file is NOT rewritten on every single change.
+	store.RecordServerHandshake("10.0.0.9:443", "10.0.0.2:41000", &ServerHandshakeInfo{
+		ServerHello: &ServerHelloInfo{
+			NegotiatedVersion: 0x0304,
+			CipherSuite:       0x1302,
+			NamedGroup:        0x001D,
+		},
+	})
+	if _, err := os.Stat(outPath); err == nil {
+		t.Fatal("expected output file not to be written before Flush/FinalizePending")
+	}
+	if store.ConnCount() != 1 {
+		t.Fatalf("expected 1 active connection, got %d", store.ConnCount())
+	}
+
+	// Flush writes the accumulated findings.
+	if err := store.Flush(); err != nil {
+		t.Fatalf("Flush failed: %v", err)
+	}
+	if _, err := os.Stat(outPath); err != nil {
+		t.Fatalf("expected output file to exist after Flush: %v", err)
+	}
+
+	// Finishing both directions evicts the connection entry while keeping findings.
+	store.MarkStreamDone("10.0.0.9:443", "10.0.0.2:41000", true)
+	if store.ConnCount() != 1 {
+		t.Fatalf("expected 1 connection until both directions finish, got %d", store.ConnCount())
+	}
+	store.MarkStreamDone("10.0.0.2:41000", "10.0.0.9:443", false)
+	if store.ConnCount() != 0 {
+		t.Fatalf("expected finished connection to be evicted, got %d", store.ConnCount())
+	}
+	if len(store.Findings()) != 4 {
+		t.Fatalf("expected findings to remain after eviction, got %d", len(store.Findings()))
+	}
+
+	// Idle unclosed connection is evicted by EvictIdle.
+	store.RecordClientHello("10.0.0.3:42000", "10.0.0.9:443", &ClientHelloInfo{
+		HighestVersion: 0x0303,
+		CipherSuites:   []uint16{0xC02F},
+		SNI:            "idle.local",
+	})
+	time.Sleep(25 * time.Millisecond)
+	if evicted := store.EvictIdle(10 * time.Millisecond); evicted != 1 {
+		t.Fatalf("expected 1 idle connection evicted, got %d", evicted)
+	}
+	if store.ConnCount() != 0 {
+		t.Fatalf("expected 0 connections after EvictIdle, got %d", store.ConnCount())
+	}
+}

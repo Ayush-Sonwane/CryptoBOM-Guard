@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Finding represents one cryptographic observation in the frozen team CBOM JSON schema.
@@ -47,6 +48,9 @@ type connState struct {
 	serverHS            *ServerHandshakeInfo
 	findingKeys         []dedupeKey
 	clientOnlyFinalized bool
+	clientDone          bool
+	serverDone          bool
+	lastSeen            time.Time
 }
 
 // FindingStore correlates TLS handshakes across both TCP directions,
@@ -57,6 +61,7 @@ type FindingStore struct {
 	findings   []Finding
 	indexByKey map[dedupeKey]int
 	conns      map[string]*connState
+	dirty      bool
 }
 
 // NewFindingStore initializes a FindingStore that writes to outputPath.
@@ -83,6 +88,7 @@ func (s *FindingStore) getOrCreateConnLocked(addrA, addrB string) *connState {
 		cs = &connState{}
 		s.conns[key] = cs
 	}
+	cs.lastSeen = time.Now()
 	return cs
 }
 
@@ -208,7 +214,7 @@ func (s *FindingStore) RecordClientHello(clientAddr, serverAddr string, ch *Clie
 	}
 
 	if changed {
-		s.writeFileLocked()
+		s.dirty = true
 	}
 }
 
@@ -346,7 +352,7 @@ func (s *FindingStore) RecordServerHandshake(serverAddr, clientAddr string, hs *
 	}
 
 	if changed {
-		s.writeFileLocked()
+		s.dirty = true
 	}
 }
 
@@ -369,16 +375,83 @@ func (s *FindingStore) FinalizeConnection(addrA, addrB string) {
 	s.finalizeConnLocked(cs)
 }
 
+// MarkStreamDone records that one direction of a TCP connection has finished
+// parsing. Once both directions have finished, the connection state is evicted
+// from memory while keeping its already-recorded findings.
+func (s *FindingStore) MarkStreamDone(srcAddr, dstAddr string, isServer bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key := canonicalConnKey(srcAddr, dstAddr)
+	cs, ok := s.conns[key]
+	if !ok {
+		return
+	}
+	cs.lastSeen = time.Now()
+	if (cs.serverAddr != "" && srcAddr == cs.serverAddr) || (cs.serverAddr == "" && isServer) {
+		cs.serverDone = true
+	} else {
+		cs.clientDone = true
+	}
+	if cs.clientDone && cs.serverDone {
+		s.finalizeConnLocked(cs)
+		delete(s.conns, key)
+	}
+}
+
+// EvictIdle removes finished connections and connections idle longer than maxAge.
+// Returns the number of evicted entries.
+func (s *FindingStore) EvictIdle(maxAge time.Duration) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	cutoff := time.Now().Add(-maxAge)
+	evicted := 0
+	for key, cs := range s.conns {
+		if (cs.clientDone && cs.serverDone) || cs.lastSeen.Before(cutoff) {
+			s.finalizeConnLocked(cs)
+			delete(s.conns, key)
+			evicted++
+		}
+	}
+	return evicted
+}
+
+// ConnCount returns the number of currently tracked connections in memory.
+func (s *FindingStore) ConnCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.conns)
+}
+
+// Flush writes findings to disk only if changes have accumulated since the last write.
+func (s *FindingStore) Flush() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.dirty {
+		return nil
+	}
+	err := s.writeFileLocked()
+	if err == nil {
+		s.dirty = false
+	}
+	return err
+}
+
 // FinalizePending logs all connections that never saw a ServerHello
-// (for example at EOF or Ctrl+C) and writes the final JSON output file.
+// (for example at EOF or Ctrl+C), clears tracked connection state, and writes
+// the final JSON output file.
 func (s *FindingStore) FinalizePending() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for _, cs := range s.conns {
+	for key, cs := range s.conns {
 		s.finalizeConnLocked(cs)
+		delete(s.conns, key)
 	}
-	s.writeFileLocked()
+	if err := s.writeFileLocked(); err == nil {
+		s.dirty = false
+	}
 }
 
 func (s *FindingStore) finalizeConnLocked(cs *connState) {

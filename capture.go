@@ -91,6 +91,8 @@ func (s *tlsStream) run() {
 	if err := parser.ParseReader(&s.r); err != nil {
 		log.Printf("stream parse skipped (%s -> %s): %v", s.srcAddr, s.dstAddr, err)
 	}
+	isServer := s.srcPort == s.watchPort && s.dstPort != s.watchPort
+	s.store.MarkStreamDone(s.srcAddr, s.dstAddr, isServer)
 }
 
 func (s *tlsStream) guessServerAndClient() (serverAddr, clientAddr string) {
@@ -171,7 +173,13 @@ func runCapture(ctx context.Context, cfg Config, store *FindingStore) error {
 
 	// Use handle.LinkType() rather than hardcoding Ethernet so loopback/SLL work.
 	packetSource := gopacket.NewPacketSource(handle, handle.LinkType())
+	const (
+		evictInterval = 30 * time.Second
+		connIdleAge   = 2 * time.Minute
+		writeInterval = 2 * time.Second
+	)
 	lastFlush := time.Now()
+	lastWrite := time.Now()
 
 loop:
 	for {
@@ -187,8 +195,13 @@ loop:
 				break loop
 			}
 			if errors.Is(err, pcap.NextErrorTimeoutExpired) {
-				if time.Since(lastFlush) > 30*time.Second {
-					assembler.FlushOlderThan(time.Now().Add(-2 * time.Minute))
+				if time.Since(lastWrite) > writeInterval {
+					_ = store.Flush()
+					lastWrite = time.Now()
+				}
+				if time.Since(lastFlush) > evictInterval {
+					assembler.FlushOlderThan(time.Now().Add(-connIdleAge))
+					store.EvictIdle(connIdleAge)
 					lastFlush = time.Now()
 				}
 				continue
@@ -215,8 +228,13 @@ loop:
 		}
 		assembler.AssembleWithTimestamp(packet.NetworkLayer().NetworkFlow(), tcp, ts)
 
-		if time.Since(lastFlush) > 30*time.Second {
-			assembler.FlushOlderThan(time.Now().Add(-2 * time.Minute))
+		if time.Since(lastWrite) > writeInterval {
+			_ = store.Flush()
+			lastWrite = time.Now()
+		}
+		if time.Since(lastFlush) > evictInterval {
+			assembler.FlushOlderThan(time.Now().Add(-connIdleAge))
+			store.EvictIdle(connIdleAge)
 			lastFlush = time.Now()
 		}
 	}
