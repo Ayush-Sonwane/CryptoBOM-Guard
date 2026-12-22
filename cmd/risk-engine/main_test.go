@@ -30,7 +30,7 @@ rules:
   - name: password-hash
     match:
       algorithm: [MD5, SHA-1]
-      location_regex: "(?i)(password|passwd|pwd|auth|login)"
+      location_regex: '(?i)(^|[/\\._-])(password|passwd|pwd|auth|login)($|[/\\._:-])'
     risk: high
     reason: "password hashing ke liye unsafe"
     replacement: "Password hashing ke liye Argon2id ya bcrypt use karo, sirf SHA-256 nahi"
@@ -161,22 +161,56 @@ func TestAliasesMatchCanonical(t *testing.T) {
 }
 
 func TestPasswordRuleTakesPriority(t *testing.T) {
-	policy, err := ParsePolicy([]byte(testPolicyYAML))
+	policy, err := LoadPolicy(filepath.Join("..", "..", "policy.yaml"))
 	if err != nil {
-		t.Fatalf("ParsePolicy failed: %v", err)
+		t.Fatalf("LoadPolicy failed: %v", err)
 	}
 
-	got := policy.Score(InputFinding{
-		Source:     "ast",
-		Algorithm:  "SHA-1",
-		Location:   "auth/login.py:10",
-		Confidence: "high",
-	})
-	if got.Risk != "high" {
-		t.Fatalf("expected risk high, got %q", got.Risk)
+	positive := []string{
+		"auth/login.py:10",
+		"auth/handler.py:5",
+		"login.py:12",
+		"user_password.py:42",
+		"src/auth/hash.py:8",
+		"api/passwd.py:3",
+		"pkg/pwd_store.py:7",
 	}
-	if !strings.Contains(got.Replacement, "Argon2id") || !strings.Contains(got.Replacement, "bcrypt") {
-		t.Fatalf("expected Argon2id/bcrypt replacement, got %q", got.Replacement)
+	for _, loc := range positive {
+		got := policy.Score(InputFinding{
+			Source:     "ast",
+			Algorithm:  "SHA-1",
+			Location:   loc,
+			Confidence: "high",
+		})
+		if got.Risk != "high" {
+			t.Errorf("positive %q: expected risk high, got %q", loc, got.Risk)
+		}
+		if !strings.Contains(got.Replacement, "Argon2id") || !strings.Contains(got.Replacement, "bcrypt") {
+			t.Errorf("positive %q: expected Argon2id/bcrypt replacement, got %q", loc, got.Replacement)
+		}
+	}
+
+	negative := []string{
+		"authors.py:10",
+		"src/authors/bio.py:4",
+		"authority/util.py:12",
+		"oauth2/token.py:8",
+		"utils/checksum.py:42",
+		"catalogin.py:3",
+	}
+	for _, loc := range negative {
+		got := policy.Score(InputFinding{
+			Source:     "ast",
+			Algorithm:  "SHA-1",
+			Location:   loc,
+			Confidence: "high",
+		})
+		if got.Risk != "high" {
+			t.Errorf("negative %q: expected risk high (generic weak hash), got %q", loc, got.Risk)
+		}
+		if strings.Contains(got.Replacement, "Argon2id") || strings.Contains(got.Replacement, "bcrypt") {
+			t.Errorf("negative %q: should NOT trigger password rule, got %q", loc, got.Replacement)
+		}
 	}
 }
 
