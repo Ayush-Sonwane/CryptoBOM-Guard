@@ -9,6 +9,7 @@ on:
     branches:
       - TLS-Sniffer
       - main
+  workflow_dispatch:
 
 jobs:
   go:
@@ -17,6 +18,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Install libpcap-dev
         run: sudo apt-get update && sudo apt-get install -y libpcap-dev
@@ -56,9 +59,7 @@ jobs:
         run: |
           go build -o tls-sniffer .
           go build -o risk-engine ./cmd/risk-engine
-          if [ -d cmd/cbom-export ]; then
-            go build -o cbom-export ./cmd/cbom-export
-          fi
+          go build -o cbom-export ./cmd/cbom-export
 
       - name: Run scripts/risk_test.sh
         run: bash ./scripts/risk_test.sh
@@ -72,6 +73,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
