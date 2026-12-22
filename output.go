@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -10,7 +9,9 @@ import (
 	"sync"
 )
 
-// Finding represents one cryptographic observation in the team CBOM JSON schema.
+// Finding represents one cryptographic observation in the frozen team CBOM JSON schema.
+// Do NOT add extra fields here; id is added by the merge tool and risk/reason/replacement
+// are added by the risk engine.
 type Finding struct {
 	Source     string  `json:"source"`
 	Algorithm  string  `json:"algorithm"`
@@ -21,21 +22,35 @@ type Finding struct {
 }
 
 type dedupeKey struct {
-	algorithm string
-	location  string
+	algorithm  string
+	hasKeySize bool
+	keySize    int
+	location   string
+}
+
+func makeDedupeKey(f Finding) dedupeKey {
+	k := dedupeKey{
+		algorithm: f.Algorithm,
+		location:  f.Location,
+	}
+	if f.KeySize != nil {
+		k.hasKeySize = true
+		k.keySize = *f.KeySize
+	}
+	return k
 }
 
 type connState struct {
 	clientAddr          string
 	serverAddr          string
 	clientHello         *ClientHelloInfo
-	serverHello         *ServerHelloInfo
+	serverHS            *ServerHandshakeInfo
+	findingKeys         []dedupeKey
 	clientOnlyFinalized bool
-	partialReported     bool
 }
 
 // FindingStore correlates TLS handshakes across both TCP directions,
-// deduplicates findings, and persists them to a JSON file.
+// deduplicates findings by (algorithm, key_size, location), and persists them to JSON.
 type FindingStore struct {
 	mu         sync.Mutex
 	outputPath string
@@ -61,14 +76,6 @@ func canonicalConnKey(addrA, addrB string) string {
 	return addrB + "<->" + addrA
 }
 
-func strPtrOrNil(s string) *string {
-	if s == "" {
-		return nil
-	}
-	v := s
-	return &v
-}
-
 func (s *FindingStore) getOrCreateConnLocked(addrA, addrB string) *connState {
 	key := canonicalConnKey(addrA, addrB)
 	cs, ok := s.conns[key]
@@ -79,47 +86,73 @@ func (s *FindingStore) getOrCreateConnLocked(addrA, addrB string) *connState {
 	return cs
 }
 
-// addOrUpdateFindingLocked inserts a finding or enriches an existing deduplicated entry.
-// Returns true if the findings slice changed.
-func (s *FindingStore) addOrUpdateFindingLocked(f Finding) bool {
-	key := dedupeKey{
-		algorithm: f.Algorithm,
-		location:  f.Location,
+func (cs *connState) trackFindingKey(key dedupeKey) {
+	for _, existing := range cs.findingKeys {
+		if existing == key {
+			return
+		}
 	}
+	cs.findingKeys = append(cs.findingKeys, key)
+}
+
+// addOrUpdateFindingLocked inserts a finding or enriches an existing deduplicated entry.
+// Returns the dedupeKey and true if the findings slice changed.
+func (s *FindingStore) addOrUpdateFindingLocked(f Finding) (dedupeKey, bool) {
+	key := makeDedupeKey(f)
 	if idx, exists := s.indexByKey[key]; exists {
 		changed := false
 		existing := &s.findings[idx]
 		if existing.Service == nil && f.Service != nil {
-			existing.Service = f.Service
+			existing.Service = copyStrPtr(f.Service)
 			changed = true
 		}
 		if confidenceRank(f.Confidence) > confidenceRank(existing.Confidence) {
 			existing.Confidence = f.Confidence
 			changed = true
 		}
-		return changed
+		return key, changed
 	}
+
+	// Copy pointer fields so callers cannot mutate stored findings later.
+	f.KeySize = copyIntPtr(f.KeySize)
+	f.Service = copyStrPtr(f.Service)
 
 	s.indexByKey[key] = len(s.findings)
 	s.findings = append(s.findings, f)
-	return true
+	return key, true
+}
+
+func (s *FindingStore) addConnFindingLocked(cs *connState, f Finding) bool {
+	key, changed := s.addOrUpdateFindingLocked(f)
+	cs.trackFindingKey(key)
+	return changed
 }
 
 func confidenceRank(c string) int {
 	switch c {
-	case "high":
+	case ConfidenceHigh:
 		return 3
-	case "medium":
+	case ConfidenceMedium:
 		return 2
-	case "low":
+	case ConfidenceLow:
 		return 1
 	default:
 		return 0
 	}
 }
 
-// RecordClientHello stores ClientHello metadata for a connection and records
-// any weak cipher suites offered by the client.
+func isWeakOfferedCipher(alg string) bool {
+	switch alg {
+	case AlgDES, Alg3DES, AlgRC4, AlgNULL:
+		return true
+	default:
+		return false
+	}
+}
+
+// RecordClientHello stores ClientHello metadata for a connection, emits medium-confidence
+// findings for weak bulk ciphers offered by the client (DES, 3DES, RC4, NULL), and
+// back-fills SNI onto any findings already emitted for this connection.
 func (s *FindingStore) RecordClientHello(clientAddr, serverAddr string, ch *ClientHelloInfo) {
 	if ch == nil {
 		return
@@ -136,33 +169,40 @@ func (s *FindingStore) RecordClientHello(clientAddr, serverAddr string, ch *Clie
 	changed := false
 	service := strPtrOrNil(ch.SNI)
 
-	// Emit a medium-confidence finding for each weak cipher offered by the client.
+	// Emit a medium-confidence finding for each weak bulk cipher offered by the client.
+	// EXPORT suites are mapped to their underlying cipher (e.g., DES or RC4).
 	for _, suiteID := range ch.CipherSuites {
 		name := CipherName(suiteID)
-		if IsWeakCipher(name) {
+		if !IsWeakCipher(name) {
+			continue
+		}
+		parts := DecomposeCipherSuite(suiteID)
+		if isWeakOfferedCipher(parts.Cipher) {
 			f := Finding{
-				Source:     "tls",
-				Algorithm:  "OFFERED " + name,
-				KeySize:    KeySize(name),
+				Source:     SourceTLS,
+				Algorithm:  parts.Cipher,
+				KeySize:    copyIntPtr(parts.CipherBits),
 				Location:   serverAddr,
-				Service:    service,
-				Confidence: "medium",
+				Service:    copyStrPtr(service),
+				Confidence: ConfidenceMedium,
 			}
-			if s.addOrUpdateFindingLocked(f) {
+			if s.addConnFindingLocked(cs, f) {
 				changed = true
 			}
+		} else if parts.Cipher != "" {
+			log.Printf("skipping non-canonical offered weak cipher %q from suite %s (%s)", parts.Cipher, name, serverAddr)
 		}
 	}
 
-	// If ServerHello was already processed (e.g., goroutine scheduling order),
-	// enrich its SNI service field now that ClientHello is available.
-	if cs.serverHello != nil && service != nil {
-		sh := cs.serverHello
-		alg := VersionString(sh.NegotiatedVersion) + " " + CipherName(sh.CipherSuite)
-		if idx, ok := s.indexByKey[dedupeKey{algorithm: alg, location: serverAddr}]; ok {
-			if s.findings[idx].Service == nil {
-				s.findings[idx].Service = service
-				changed = true
+	// If the server handshake arrived before the ClientHello (goroutine ordering),
+	// enrich every finding already recorded for this connection with the SNI service.
+	if service != nil {
+		for _, key := range cs.findingKeys {
+			if idx, ok := s.indexByKey[key]; ok {
+				if s.findings[idx].Service == nil {
+					s.findings[idx].Service = copyStrPtr(service)
+					changed = true
+				}
 			}
 		}
 	}
@@ -172,9 +212,10 @@ func (s *FindingStore) RecordClientHello(clientAddr, serverAddr string, ch *Clie
 	}
 }
 
-// RecordServerHello stores ServerHello metadata and emits the negotiated finding.
-func (s *FindingStore) RecordServerHello(serverAddr, clientAddr string, sh *ServerHelloInfo) {
-	if sh == nil || sh.IsHelloRetryRequest {
+// RecordServerHandshake decomposes a completed (or EOF-flushed) server TLS handshake
+// into canonical per-primitive findings and persists them.
+func (s *FindingStore) RecordServerHandshake(serverAddr, clientAddr string, hs *ServerHandshakeInfo) {
+	if hs == nil || hs.ServerHello == nil || hs.ServerHello.IsHelloRetryRequest {
 		return
 	}
 
@@ -184,13 +225,16 @@ func (s *FindingStore) RecordServerHello(serverAddr, clientAddr string, sh *Serv
 	cs := s.getOrCreateConnLocked(clientAddr, serverAddr)
 	cs.serverAddr = serverAddr
 	cs.clientAddr = clientAddr
-	cs.serverHello = sh
+	cs.serverHS = hs
 
+	sh := hs.ServerHello
 	ver := VersionString(sh.NegotiatedVersion)
 	cipherName := CipherName(sh.CipherSuite)
-	confidence := "high"
+	parts := DecomposeCipherSuite(sh.CipherSuite)
+
+	baseConf := ConfidenceHigh
 	if sh.Partial || strings.HasPrefix(ver, "UNKNOWN_") {
-		confidence = "low"
+		baseConf = ConfidenceLow
 	}
 
 	var service *string
@@ -198,56 +242,122 @@ func (s *FindingStore) RecordServerHello(serverAddr, clientAddr string, sh *Serv
 		service = strPtrOrNil(cs.clientHello.SNI)
 	}
 
-	f := Finding{
-		Source:     "tls",
-		Algorithm:  ver + " " + cipherName,
-		KeySize:    KeySize(cipherName),
-		Location:   serverAddr,
-		Service:    service,
-		Confidence: confidence,
+	changed := false
+	emit := func(alg string, keySize *int, conf string) {
+		f := Finding{
+			Source:     SourceTLS,
+			Algorithm:  alg,
+			KeySize:    copyIntPtr(keySize),
+			Location:   serverAddr,
+			Service:    copyStrPtr(service),
+			Confidence: conf,
+		}
+		if s.addConnFindingLocked(cs, f) {
+			changed = true
+		}
 	}
 
-	if s.addOrUpdateFindingLocked(f) {
+	// 1. Protocol version.
+	if !strings.HasPrefix(ver, "UNKNOWN_") {
+		emit(ver, nil, baseConf)
+	} else {
+		log.Printf("skipping unknown TLS version %s from %s", ver, serverAddr)
+	}
+
+	isTLS13 := sh.NegotiatedVersion >= 0x0304
+
+	// 2. Key exchange.
+	if isTLS13 {
+		if sh.NamedGroup != 0 {
+			if grp, ok := LookupNamedGroup(sh.NamedGroup); ok {
+				emit(grp.Algorithm, grp.KeySize, baseConf)
+			} else {
+				log.Printf("unknown TLS 1.3 key_share group 0x%04x from %s", sh.NamedGroup, serverAddr)
+			}
+		}
+	} else {
+		switch {
+		case suiteUsesECDHE(sh.CipherSuite):
+			groupID := hs.SKEXGroup
+			if groupID == 0 {
+				groupID = sh.NamedGroup
+			}
+			if groupID != 0 {
+				if grp, ok := LookupNamedGroup(groupID); ok {
+					emit(grp.Algorithm, grp.KeySize, baseConf)
+				} else {
+					log.Printf("unknown TLS 1.2 ECDHE named group 0x%04x from %s", groupID, serverAddr)
+				}
+			}
+		case suiteUsesDHE(sh.CipherSuite):
+			if hs.SKEXDHBits != nil {
+				emit(AlgDH, hs.SKEXDHBits, baseConf)
+			} else if sh.NamedGroup != 0 {
+				if grp, ok := LookupNamedGroup(sh.NamedGroup); ok {
+					emit(grp.Algorithm, grp.KeySize, baseConf)
+				} else {
+					log.Printf("unknown TLS 1.2 DH named group 0x%04x from %s", sh.NamedGroup, serverAddr)
+				}
+			}
+		case parts.KeyExchange == AlgRSA:
+			// Static RSA key exchange has no ServerKeyExchange message; reuse leaf cert size if seen.
+			var ks *int
+			if hs.Cert != nil && hs.Cert.PublicKeyAlg == AlgRSA {
+				ks = hs.Cert.KeySize
+			}
+			emit(AlgRSA, ks, baseConf)
+		}
+	}
+
+	// 3 & 4. Certificate public key and signature hash (TLS 1.2 and older only).
+	// In TLS 1.3 the certificate is encrypted, so emit nothing and do not guess.
+	if !isTLS13 {
+		if hs.Cert != nil {
+			if hs.Cert.PublicKeyAlg != "" {
+				emit(hs.Cert.PublicKeyAlg, hs.Cert.KeySize, ConfidenceHigh)
+			}
+			if hs.Cert.SigHashAlg != "" {
+				emit(hs.Cert.SigHashAlg, nil, ConfidenceHigh)
+			}
+		} else {
+			// Certificate was not seen (e.g., session resumption or parse failure):
+			// fall back to suite authentication with key_size null and medium confidence.
+			switch parts.Auth {
+			case AlgRSA, AlgECDSA:
+				emit(parts.Auth, nil, ConfidenceMedium)
+			case "DSA":
+				log.Printf("certificate auth DSA (suite %s) from %s not emitted (not in canonical list)", cipherName, serverAddr)
+			}
+		}
+	}
+
+	// 5. Bulk cipher from the chosen suite.
+	if parts.Cipher != "" {
+		if parts.Cipher == "RC2" {
+			log.Printf("skipping non-canonical bulk cipher RC2 from suite %s (%s)", cipherName, serverAddr)
+		} else {
+			emit(parts.Cipher, parts.CipherBits, baseConf)
+		}
+	}
+
+	// 6. Hash / MAC / PRF from the chosen suite.
+	if parts.Hash != "" && parts.Hash != AlgNULL {
+		emit(parts.Hash, nil, baseConf)
+	}
+
+	if changed {
 		s.writeFileLocked()
 	}
 }
 
-// RecordPartial records a low-confidence finding when a TLS handshake is truncated
-// or malformed before a complete ClientHello or ServerHello could be parsed.
+// RecordPartial logs incomplete or malformed TLS handshakes without polluting
+// the JSON findings output with non-canonical "PARTIAL ..." strings.
 func (s *FindingStore) RecordPartial(serverAddr, clientAddr, detail string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	cs := s.getOrCreateConnLocked(clientAddr, serverAddr)
-	if cs.serverHello != nil || cs.partialReported {
-		return
-	}
-	cs.partialReported = true
-	if cs.serverAddr == "" {
-		cs.serverAddr = serverAddr
-	}
-
-	var service *string
-	if cs.clientHello != nil {
-		service = strPtrOrNil(cs.clientHello.SNI)
-	}
-
-	f := Finding{
-		Source:     "tls",
-		Algorithm:  "PARTIAL " + detail,
-		KeySize:    nil,
-		Location:   cs.serverAddr,
-		Service:    service,
-		Confidence: "low",
-	}
-
-	if s.addOrUpdateFindingLocked(f) {
-		s.writeFileLocked()
-	}
+	log.Printf("partial TLS handshake (%s <-> %s): %s", clientAddr, serverAddr, detail)
 }
 
-// FinalizeConnection emits medium/low confidence offered-suite findings for a
-// connection if only ClientHello was observed and no ServerHello arrived.
+// FinalizeConnection logs ClientHello-only connections (no ServerHello observed)
+// without emitting non-canonical "OFFERED <version> <suite list>" findings.
 func (s *FindingStore) FinalizeConnection(addrA, addrB string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -256,12 +366,10 @@ func (s *FindingStore) FinalizeConnection(addrA, addrB string) {
 	if !ok {
 		return
 	}
-	if s.finalizeConnLocked(cs) {
-		s.writeFileLocked()
-	}
+	s.finalizeConnLocked(cs)
 }
 
-// FinalizePending finalizes all connections that never saw a ServerHello
+// FinalizePending logs all connections that never saw a ServerHello
 // (for example at EOF or Ctrl+C) and writes the final JSON output file.
 func (s *FindingStore) FinalizePending() {
 	s.mu.Lock()
@@ -273,9 +381,9 @@ func (s *FindingStore) FinalizePending() {
 	s.writeFileLocked()
 }
 
-func (s *FindingStore) finalizeConnLocked(cs *connState) bool {
-	if cs.clientHello == nil || cs.serverHello != nil || cs.clientOnlyFinalized {
-		return false
+func (s *FindingStore) finalizeConnLocked(cs *connState) {
+	if cs.clientHello == nil || cs.serverHS != nil || cs.clientOnlyFinalized {
+		return
 	}
 	cs.clientOnlyFinalized = true
 
@@ -285,31 +393,8 @@ func (s *FindingStore) finalizeConnLocked(cs *connState) bool {
 	for _, id := range ch.CipherSuites {
 		names = append(names, CipherName(id))
 	}
-
-	alg := "OFFERED " + ver
-	if len(names) > 0 {
-		alg = fmt.Sprintf("OFFERED %s %s", ver, strings.Join(names, ", "))
-	}
-
-	var keySize *int
-	if len(names) == 1 {
-		keySize = KeySize(names[0])
-	}
-
-	confidence := "medium"
-	if ch.Partial {
-		confidence = "low"
-	}
-
-	f := Finding{
-		Source:     "tls",
-		Algorithm:  alg,
-		KeySize:    keySize,
-		Location:   cs.serverAddr,
-		Service:    strPtrOrNil(ch.SNI),
-		Confidence: confidence,
-	}
-	return s.addOrUpdateFindingLocked(f)
+	log.Printf("ClientHello-only connection (%s -> %s, sni=%q): offered %s [%s]",
+		cs.clientAddr, cs.serverAddr, ch.SNI, ver, strings.Join(names, ", "))
 }
 
 // Findings returns a copy of all currently recorded findings.
@@ -318,7 +403,11 @@ func (s *FindingStore) Findings() []Finding {
 	defer s.mu.Unlock()
 
 	out := make([]Finding, len(s.findings))
-	copy(out, s.findings)
+	for i, f := range s.findings {
+		f.KeySize = copyIntPtr(f.KeySize)
+		f.Service = copyStrPtr(f.Service)
+		out[i] = f
+	}
 	return out
 }
 

@@ -26,13 +26,13 @@ type Config struct {
 	OutputFile string
 	PcapFile   string
 }
-// Config holds runtime options for the TLS sniffer.
+
 type tlsStreamFactory struct {
 	store     *FindingStore
 	watchPort uint16
 	wg        *sync.WaitGroup
 }
-// Config holds runtime options for the TLS sniffer.
+
 type tlsStream struct {
 	netFlow       gopacket.Flow
 	transportFlow gopacket.Flow
@@ -45,7 +45,7 @@ type tlsStream struct {
 	wg            *sync.WaitGroup
 	r             tcpreader.ReaderStream
 }
-// Config holds runtime options for the TLS sniffer.
+
 func (f *tlsStreamFactory) New(netFlow, transportFlow gopacket.Flow) tcpassembly.Stream {
 	srcIP, dstIP := endpointsToStrings(netFlow)
 	srcPort, dstPort := endpointsToPorts(transportFlow)
@@ -79,12 +79,11 @@ func (s *tlsStream) run() {
 		OnClientHello: func(ch *ClientHelloInfo) {
 			s.store.RecordClientHello(s.srcAddr, s.dstAddr, ch)
 		},
-		OnServerHello: func(sh *ServerHelloInfo) {
-			s.store.RecordServerHello(s.srcAddr, s.dstAddr, sh)
+		OnServerHandshake: func(hs *ServerHandshakeInfo) {
+			s.store.RecordServerHandshake(s.srcAddr, s.dstAddr, hs)
 		},
 		OnPartial: func(reason string) {
 			serverAddr, clientAddr := s.guessServerAndClient()
-			log.Printf("partial TLS handshake (%s -> %s): %s", s.srcAddr, s.dstAddr, reason)
 			s.store.RecordPartial(serverAddr, clientAddr, reason)
 		},
 	})

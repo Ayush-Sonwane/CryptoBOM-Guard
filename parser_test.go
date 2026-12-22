@@ -2,11 +2,19 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/binary"
 	"encoding/json"
+	"math/big"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func buildExtension(extType uint16, payload []byte) []byte {
@@ -45,6 +53,14 @@ func buildServerSupportedVersionsExt(version uint16) []byte {
 	return buildExtension(extSupportedVersions, payload)
 }
 
+func buildServerKeyShareExt(group uint16, keyExchange []byte) []byte {
+	payload := make([]byte, 4+len(keyExchange))
+	binary.BigEndian.PutUint16(payload[0:2], group)
+	binary.BigEndian.PutUint16(payload[2:4], uint16(len(keyExchange)))
+	copy(payload[4:], keyExchange)
+	return buildExtension(extKeyShare, payload)
+}
+
 func wrapHandshake(hsType uint8, body []byte) []byte {
 	out := make([]byte, 4+len(body))
 	out[0] = hsType
@@ -62,6 +78,96 @@ func wrapTLSRecord(contentType uint8, version uint16, payload []byte) []byte {
 	binary.BigEndian.PutUint16(out[3:5], uint16(len(payload)))
 	copy(out[5:], payload)
 	return out
+}
+
+func buildTestCertificateBody(derCerts ...[]byte) []byte {
+	total := 0
+	for _, c := range derCerts {
+		total += 3 + len(c)
+	}
+	out := make([]byte, 3+total)
+	out[0] = byte(total >> 16)
+	out[1] = byte(total >> 8)
+	out[2] = byte(total)
+	off := 3
+	for _, c := range derCerts {
+		out[off] = byte(len(c) >> 16)
+		out[off+1] = byte(len(c) >> 8)
+		out[off+2] = byte(len(c))
+		copy(out[off+3:], c)
+		off += 3 + len(c)
+	}
+	return out
+}
+
+func buildTestSKEXECDHE(namedCurve uint16) []byte {
+	// curve_type (3 = named_curve) + named_curve (2) + pubkey_len (1) + pubkey (4) + sig placeholder
+	return []byte{0x03, byte(namedCurve >> 8), byte(namedCurve), 0x04, 0x01, 0x02, 0x03, 0x04}
+}
+
+func buildTestSKEXDHE(dhP []byte) []byte {
+	var buf bytes.Buffer
+	var pLen [2]byte
+	binary.BigEndian.PutUint16(pLen[:], uint16(len(dhP)))
+	buf.Write(pLen[:])
+	buf.Write(dhP)
+	// Minimal dh_g (length 1, value 2) + dh_Ys (length 1, value 3)
+	buf.Write([]byte{0x00, 0x01, 0x02, 0x00, 0x01, 0x03})
+	return buf.Bytes()
+}
+
+func makeSelfSignedCert(t *testing.T, keyType string, bits int) []byte {
+	t.Helper()
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "test.local"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+	}
+
+	var (
+		der []byte
+		err error
+	)
+	switch keyType {
+	case "rsa":
+		priv, genErr := rsa.GenerateKey(rand.Reader, bits)
+		if genErr != nil {
+			t.Fatalf("rsa.GenerateKey(%d) failed: %v", bits, genErr)
+		}
+		tmpl.SignatureAlgorithm = x509.SHA256WithRSA
+		der, err = x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	case "ecdsa":
+		priv, genErr := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if genErr != nil {
+			t.Fatalf("ecdsa.GenerateKey(P256) failed: %v", genErr)
+		}
+		tmpl.SignatureAlgorithm = x509.ECDSAWithSHA256
+		der, err = x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	default:
+		t.Fatalf("unknown keyType %q", keyType)
+	}
+	if err != nil {
+		t.Fatalf("x509.CreateCertificate failed: %v", err)
+	}
+	return der
+}
+
+func findFinding(findings []Finding, alg string, keySize *int) (Finding, bool) {
+	for _, f := range findings {
+		if f.Algorithm != alg {
+			continue
+		}
+		if (f.KeySize == nil) != (keySize == nil) {
+			continue
+		}
+		if keySize != nil && *f.KeySize != *keySize {
+			continue
+		}
+		return f, true
+	}
+	return Finding{}, false
 }
 
 func buildTestClientHelloBody(legacyVer uint16, suites []uint16, extensions []byte) []byte {
@@ -172,7 +278,7 @@ func TestParseServerHelloTLS12AndTLS13(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseServerHello (TLS 1.2) failed: %v", err)
 	}
-	if sh12.NegotiatedVersion != 0x0303 || VersionString(sh12.NegotiatedVersion) != "TLSv1.2" {
+	if sh12.NegotiatedVersion != 0x0303 || VersionString(sh12.NegotiatedVersion) != AlgTLS12 {
 		t.Fatalf("expected TLSv1.2 (0x0303), got 0x%04x", sh12.NegotiatedVersion)
 	}
 	if sh12.CipherSuite != 0xC02F || CipherName(sh12.CipherSuite) != "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256" {
@@ -180,16 +286,22 @@ func TestParseServerHelloTLS12AndTLS13(t *testing.T) {
 	}
 
 	// TLS 1.3 ServerHello: legacy_version says 0x0303, supported_versions says 0x0304.
-	sh13Body := buildTestServerHelloBody(0x0303, normalRandom, 0x1302, buildServerSupportedVersionsExt(0x0304))
+	var exts bytes.Buffer
+	exts.Write(buildServerSupportedVersionsExt(0x0304))
+	exts.Write(buildServerKeyShareExt(0x001D, bytes.Repeat([]byte{0x07}, 32)))
+	sh13Body := buildTestServerHelloBody(0x0303, normalRandom, 0x1302, exts.Bytes())
 	sh13, err := ParseServerHello(sh13Body)
 	if err != nil {
 		t.Fatalf("ParseServerHello (TLS 1.3) failed: %v", err)
 	}
-	if sh13.NegotiatedVersion != 0x0304 || VersionString(sh13.NegotiatedVersion) != "TLSv1.3" {
+	if sh13.NegotiatedVersion != 0x0304 || VersionString(sh13.NegotiatedVersion) != AlgTLS13 {
 		t.Fatalf("expected TLSv1.3 (0x0304), got 0x%04x", sh13.NegotiatedVersion)
 	}
 	if sh13.CipherSuite != 0x1302 || CipherName(sh13.CipherSuite) != "TLS_AES_256_GCM_SHA384" {
 		t.Fatalf("unexpected cipher suite: 0x%04x", sh13.CipherSuite)
+	}
+	if sh13.NamedGroup != 0x001D {
+		t.Fatalf("expected NamedGroup 0x001D (x25519), got 0x%04x", sh13.NamedGroup)
 	}
 	if sh13.IsHelloRetryRequest {
 		t.Fatal("normal ServerHello was flagged as HelloRetryRequest")
@@ -256,6 +368,7 @@ func TestHandshakeSpanningMultipleTLSRecords(t *testing.T) {
 	}
 }
 
+// Updated from Week 1: uses OnServerHandshake instead of OnServerHello.
 func TestHelloRetryRequestIgnoredUntilRealServerHello(t *testing.T) {
 	hrrBody := buildTestServerHelloBody(0x0303, helloRetryRequestRandom[:], 0x1301, buildServerSupportedVersionsExt(0x0304))
 	hrrRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHello, hrrBody))
@@ -264,10 +377,10 @@ func TestHelloRetryRequestIgnoredUntilRealServerHello(t *testing.T) {
 	realBody := buildTestServerHelloBody(0x0303, realRandom, 0x1302, buildServerSupportedVersionsExt(0x0304))
 	realRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHello, realBody))
 
-	var results []*ServerHelloInfo
+	var results []*ServerHandshakeInfo
 	parser := NewTLSStreamParser(StreamCallbacks{
-		OnServerHello: func(sh *ServerHelloInfo) {
-			results = append(results, sh)
+		OnServerHandshake: func(hs *ServerHandshakeInfo) {
+			results = append(results, hs)
 		},
 	})
 
@@ -275,14 +388,14 @@ func TestHelloRetryRequestIgnoredUntilRealServerHello(t *testing.T) {
 		t.Fatalf("Feed HRR error: %v", err)
 	}
 	if len(results) != 0 {
-		t.Fatalf("expected HRR not to trigger ServerHello finding, got %d", len(results))
+		t.Fatalf("expected HRR not to trigger ServerHandshake finding, got %d", len(results))
 	}
 
 	if err := parser.Feed(realRec); err != nil {
 		t.Fatalf("Feed real ServerHello error: %v", err)
 	}
-	if len(results) != 1 || results[0].CipherSuite != 0x1302 {
-		t.Fatalf("expected 1 final ServerHello (0x1302), got %+v", results)
+	if len(results) != 1 || results[0].ServerHello.CipherSuite != 0x1302 {
+		t.Fatalf("expected 1 final ServerHandshake (0x1302), got %+v", results)
 	}
 }
 
@@ -295,17 +408,21 @@ func TestMalformedAndTruncatedNeverPanics(t *testing.T) {
 		bytes.Repeat([]byte{0xFF}, 64),
 	}
 
-	for i, tc := range cases {
+	for _, tc := range cases {
 		_, _ = ParseClientHello(tc)
 		_, _ = ParseServerHello(tc)
+		_, _ = ParseCertificateMessage(tc)
+		_, _ = ParseServerKeyExchangeECDHE(tc)
+		_, _ = ParseServerKeyExchangeDHE(tc)
 
 		p := NewTLSStreamParser(StreamCallbacks{})
 		_ = p.Feed(tc)
 		p.FlushPartial()
-		_ = i
 	}
 }
 
+// Updated from Week 1: expects decomposed canonical findings instead of combined
+// "TLSv1.3 TLS_AES_256_GCM_SHA384" and removes "OFFERED <version> <suites>" output.
 func TestFindingStoreOutputAndDedupe(t *testing.T) {
 	outPath := filepath.Join(t.TempDir(), "tls_findings.json")
 	store := NewFindingStore(outPath)
@@ -316,21 +433,25 @@ func TestFindingStoreOutputAndDedupe(t *testing.T) {
 		CipherSuites:   []uint16{0x1302, 0x0005}, // 0x0005 = TLS_RSA_WITH_RC4_128_SHA
 		SNI:            "svc.local",
 	}
-	sh1 := &ServerHelloInfo{
-		NegotiatedVersion: 0x0304,
-		CipherSuite:       0x1302,
+	hs1 := &ServerHandshakeInfo{
+		ServerHello: &ServerHelloInfo{
+			NegotiatedVersion: 0x0304,
+			CipherSuite:       0x1302,
+		},
 	}
 	store.RecordClientHello("127.0.0.1:50001", "127.0.0.1:4433", ch1)
-	store.RecordServerHello("127.0.0.1:4433", "127.0.0.1:50001", sh1)
+	store.RecordServerHandshake("127.0.0.1:4433", "127.0.0.1:50001", hs1)
 
-	// Connection 2: Duplicate ServerHello (same version, cipher, server address) should dedupe.
-	sh2 := &ServerHelloInfo{
-		NegotiatedVersion: 0x0304,
-		CipherSuite:       0x1302,
+	// Connection 2: Duplicate ServerHello (same primitives, same server address) should dedupe.
+	hs2 := &ServerHandshakeInfo{
+		ServerHello: &ServerHelloInfo{
+			NegotiatedVersion: 0x0304,
+			CipherSuite:       0x1302,
+		},
 	}
-	store.RecordServerHello("127.0.0.1:4433", "127.0.0.1:50002", sh2)
+	store.RecordServerHandshake("127.0.0.1:4433", "127.0.0.1:50002", hs2)
 
-	// Connection 3: ClientHello only (no ServerHello, no SNI).
+	// Connection 3: ClientHello only (no ServerHello, no weak cipher) is logged only.
 	ch3 := &ClientHelloInfo{
 		HighestVersion: 0x0303,
 		CipherSuites:   []uint16{0xC02F},
@@ -348,12 +469,25 @@ func TestFindingStoreOutputAndDedupe(t *testing.T) {
 		t.Fatalf("invalid JSON written: %v\n%s", err, string(raw))
 	}
 
-	// Expected 3 findings:
-	// 1. OFFERED TLS_RSA_WITH_RC4_128_SHA (medium)
-	// 2. TLSv1.3 TLS_AES_256_GCM_SHA384 (high, key_size=256, service="svc.local")
-	// 3. OFFERED TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 (medium, service=null)
-	if len(parsed) != 3 {
-		t.Fatalf("expected 3 deduplicated findings, got %d:\n%s", len(parsed), string(raw))
+	// Expected 4 findings:
+	// 1. RC4 (128, medium, offered)
+	// 2. TLSv1.3 (null, high)
+	// 3. AES (256, high)
+	// 4. SHA-384 (null, high)
+	if len(parsed) != 4 {
+		t.Fatalf("expected 4 deduplicated findings, got %d:\n%s", len(parsed), string(raw))
+	}
+	if _, ok := findFinding(parsed, AlgRC4, intPtr(128)); !ok {
+		t.Fatalf("missing RC4 128 finding in %s", string(raw))
+	}
+	if _, ok := findFinding(parsed, AlgTLS13, nil); !ok {
+		t.Fatalf("missing TLSv1.3 finding in %s", string(raw))
+	}
+	if _, ok := findFinding(parsed, AlgAES, intPtr(256)); !ok {
+		t.Fatalf("missing AES 256 finding in %s", string(raw))
+	}
+	if _, ok := findFinding(parsed, AlgSHA384, nil); !ok {
+		t.Fatalf("missing SHA-384 finding in %s", string(raw))
 	}
 }
 
@@ -396,6 +530,7 @@ func TestEncryptedFinishedAfterCCSIsIgnored(t *testing.T) {
 	}
 }
 
+// Updated from Week 1: uses OnServerHandshake instead of OnServerHello.
 func TestServerHelloAfterCCSStillParsed(t *testing.T) {
 	hrrBody := buildTestServerHelloBody(0x0303, helloRetryRequestRandom[:], 0x1301, buildServerSupportedVersionsExt(0x0304))
 	hrrRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHello, hrrBody))
@@ -405,10 +540,10 @@ func TestServerHelloAfterCCSStillParsed(t *testing.T) {
 	realBody := buildTestServerHelloBody(0x0303, realRandom, 0x1302, buildServerSupportedVersionsExt(0x0304))
 	realRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHello, realBody))
 
-	var results []*ServerHelloInfo
+	var results []*ServerHandshakeInfo
 	parser := NewTLSStreamParser(StreamCallbacks{
-		OnServerHello: func(sh *ServerHelloInfo) {
-			results = append(results, sh)
+		OnServerHandshake: func(hs *ServerHandshakeInfo) {
+			results = append(results, hs)
 		},
 	})
 
@@ -421,9 +556,367 @@ func TestServerHelloAfterCCSStillParsed(t *testing.T) {
 		t.Fatalf("Feed returned unexpected error: %v", err)
 	}
 	if len(results) != 1 {
-		t.Fatalf("expected OnServerHello to be called once, got %d", len(results))
+		t.Fatalf("expected OnServerHandshake to be called once, got %d", len(results))
 	}
-	if results[0].CipherSuite != 0x1302 {
-		t.Fatalf("expected cipher suite 0x1302, got 0x%04x", results[0].CipherSuite)
+	if results[0].ServerHello.CipherSuite != 0x1302 {
+		t.Fatalf("expected cipher suite 0x1302, got 0x%04x", results[0].ServerHello.CipherSuite)
+	}
+}
+
+// --- Part A4: DecomposeCipherSuite table tests ---
+
+func TestDecomposeCipherSuiteAllEntries(t *testing.T) {
+	for id, name := range cipherSuites {
+		parts := DecomposeCipherSuite(id)
+		if parts.Cipher == "" {
+			t.Errorf("suite 0x%04X (%s): expected non-empty Cipher", id, name)
+		}
+		if parts.Hash == "" {
+			t.Errorf("suite 0x%04X (%s): expected non-empty Hash", id, name)
+		}
+	}
+
+	checks := []struct {
+		id         uint16
+		kex        string
+		auth       string
+		cipher     string
+		cipherBits *int
+		hash       string
+	}{
+		{0x1302, "", "", AlgAES, intPtr(256), AlgSHA384},
+		{0xC02F, AlgECDH, AlgRSA, AlgAES, intPtr(128), AlgSHA256},
+		{0xC030, AlgECDH, AlgRSA, AlgAES, intPtr(256), AlgSHA384},
+		{0x000A, AlgRSA, AlgRSA, Alg3DES, intPtr(168), AlgSHA1},
+		{0x0005, AlgRSA, AlgRSA, AlgRC4, intPtr(128), AlgSHA1},
+		{0x0009, AlgRSA, AlgRSA, AlgDES, intPtr(56), AlgSHA1},
+		{0x002F, AlgRSA, AlgRSA, AlgAES, intPtr(128), AlgSHA1},
+	}
+
+	for _, tc := range checks {
+		got := DecomposeCipherSuite(tc.id)
+		if got.KeyExchange != tc.kex || got.Auth != tc.auth || got.Cipher != tc.cipher || got.Hash != tc.hash {
+			t.Errorf("0x%04X (%s): got %+v, want kex=%q auth=%q cipher=%q hash=%q",
+				tc.id, CipherName(tc.id), got, tc.kex, tc.auth, tc.cipher, tc.hash)
+		}
+		if (got.CipherBits == nil) != (tc.cipherBits == nil) || (tc.cipherBits != nil && *got.CipherBits != *tc.cipherBits) {
+			t.Errorf("0x%04X (%s): got CipherBits=%v, want %v", tc.id, CipherName(tc.id), got.CipherBits, tc.cipherBits)
+		}
+	}
+}
+
+// --- Part A5: TLS 1.3 key_share, TLS 1.2 Cert/SKEX, DHE, resumption, dedupe ---
+
+func TestServerHelloTLS13KeyShareX25519(t *testing.T) {
+	var exts bytes.Buffer
+	exts.Write(buildServerSupportedVersionsExt(0x0304))
+	exts.Write(buildServerKeyShareExt(0x001D, bytes.Repeat([]byte{0x01}, 32)))
+	shBody := buildTestServerHelloBody(0x0303, bytes.Repeat([]byte{0x22}, 32), 0x1302, exts.Bytes())
+	rec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHello, shBody))
+
+	store := NewFindingStore("")
+	parser := NewTLSStreamParser(StreamCallbacks{
+		OnServerHandshake: func(hs *ServerHandshakeInfo) {
+			store.RecordServerHandshake("127.0.0.1:4433", "127.0.0.1:51000", hs)
+		},
+	})
+	if err := parser.Feed(rec); err != nil {
+		t.Fatalf("Feed failed: %v", err)
+	}
+
+	got := store.Findings()
+	if len(got) != 4 {
+		t.Fatalf("expected 4 TLS 1.3 findings (no cert findings), got %d: %+v", len(got), got)
+	}
+	if _, ok := findFinding(got, AlgTLS13, nil); !ok {
+		t.Errorf("missing TLSv1.3 finding: %+v", got)
+	}
+	if _, ok := findFinding(got, AlgECDH, intPtr(256)); !ok {
+		t.Errorf("missing ECDH 256 finding: %+v", got)
+	}
+	if _, ok := findFinding(got, AlgAES, intPtr(256)); !ok {
+		t.Errorf("missing AES 256 finding: %+v", got)
+	}
+	if _, ok := findFinding(got, AlgSHA384, nil); !ok {
+		t.Errorf("missing SHA-384 finding: %+v", got)
+	}
+	if _, ok := findFinding(got, AlgRSA, nil); ok {
+		t.Errorf("unexpected RSA certificate finding for TLS 1.3: %+v", got)
+	}
+}
+
+func TestServerHelloTLS13HybridMLKEM(t *testing.T) {
+	var exts bytes.Buffer
+	exts.Write(buildServerSupportedVersionsExt(0x0304))
+	exts.Write(buildServerKeyShareExt(0x11EC, bytes.Repeat([]byte{0x02}, 16)))
+	shBody := buildTestServerHelloBody(0x0303, bytes.Repeat([]byte{0x33}, 32), 0x1302, exts.Bytes())
+	rec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHello, shBody))
+
+	store := NewFindingStore("")
+	parser := NewTLSStreamParser(StreamCallbacks{
+		OnServerHandshake: func(hs *ServerHandshakeInfo) {
+			store.RecordServerHandshake("127.0.0.1:4433", "127.0.0.1:51001", hs)
+		},
+	})
+	if err := parser.Feed(rec); err != nil {
+		t.Fatalf("Feed failed: %v", err)
+	}
+
+	got := store.Findings()
+	if f, ok := findFinding(got, AlgMLKEM, nil); !ok || f.Confidence != ConfidenceHigh {
+		t.Fatalf("expected high-confidence ML-KEM (key_size null), got %+v", got)
+	}
+}
+
+func TestTLS12FullHandshakeChunkedAndSplitCert(t *testing.T) {
+	cases := []struct {
+		name      string
+		keyType   string
+		bits      int
+		suite     uint16
+		wantAlg   string
+		wantBits  int
+		wantHash  string
+	}{
+		{"RSA-2048", "rsa", 2048, 0xC02F, AlgRSA, 2048, AlgSHA256},
+		{"RSA-1024", "rsa", 1024, 0xC02F, AlgRSA, 1024, AlgSHA256},
+		{"ECDSA-P256", "ecdsa", 256, 0xC02B, AlgECDSA, 256, AlgSHA256},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			certDER := makeSelfSignedCert(t, tc.keyType, tc.bits)
+			shBody := buildTestServerHelloBody(0x0303, bytes.Repeat([]byte{0x44}, 32), tc.suite, nil)
+			shRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHello, shBody))
+
+			// Split the Certificate handshake message across two TLS records.
+			certHS := wrapHandshake(handshakeCertificate, buildTestCertificateBody(certDER))
+			mid := len(certHS) / 2
+			certRec1 := wrapTLSRecord(recordTypeHandshake, 0x0303, certHS[:mid])
+			certRec2 := wrapTLSRecord(recordTypeHandshake, 0x0303, certHS[mid:])
+
+			skexRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerKeyExchange, buildTestSKEXECDHE(0x001D)))
+			shdRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHelloDone, nil))
+
+			var stream []byte
+			stream = append(stream, shRec...)
+			stream = append(stream, certRec1...)
+			stream = append(stream, certRec2...)
+			stream = append(stream, skexRec...)
+			stream = append(stream, shdRec...)
+
+			store := NewFindingStore("")
+			callCount := 0
+			parser := NewTLSStreamParser(StreamCallbacks{
+				OnServerHandshake: func(hs *ServerHandshakeInfo) {
+					callCount++
+					store.RecordServerHandshake("127.0.0.1:4433", "127.0.0.1:52000", hs)
+				},
+			})
+
+			// Feed in small chunks (37 bytes at a time) to exercise TCP reassembly.
+			for i := 0; i < len(stream); i += 37 {
+				end := i + 37
+				if end > len(stream) {
+					end = len(stream)
+				}
+				if err := parser.Feed(stream[i:end]); err != nil {
+					t.Fatalf("Feed chunk failed: %v", err)
+				}
+			}
+
+			if callCount != 1 {
+				t.Fatalf("expected OnServerHandshake exactly once, got %d", callCount)
+			}
+
+			got := store.Findings()
+			if _, ok := findFinding(got, AlgTLS12, nil); !ok {
+				t.Errorf("missing TLSv1.2 finding: %+v", got)
+			}
+			if _, ok := findFinding(got, AlgECDH, intPtr(256)); !ok {
+				t.Errorf("missing ECDH 256 finding: %+v", got)
+			}
+			if _, ok := findFinding(got, tc.wantAlg, intPtr(tc.wantBits)); !ok {
+				t.Errorf("missing %s %d finding: %+v", tc.wantAlg, tc.wantBits, got)
+			}
+			if _, ok := findFinding(got, tc.wantHash, nil); !ok {
+				t.Errorf("missing signature hash %s finding: %+v", tc.wantHash, got)
+			}
+		})
+	}
+}
+
+func TestSignatureAlgorithmHashTable(t *testing.T) {
+	cases := []struct {
+		alg  x509.SignatureAlgorithm
+		want string
+	}{
+		{x509.MD5WithRSA, AlgMD5},
+		{x509.SHA1WithRSA, AlgSHA1},
+		{x509.ECDSAWithSHA1, AlgSHA1},
+		{x509.DSAWithSHA1, AlgSHA1},
+		{x509.SHA256WithRSA, AlgSHA256},
+		{x509.SHA256WithRSAPSS, AlgSHA256},
+		{x509.ECDSAWithSHA256, AlgSHA256},
+		{x509.SHA384WithRSA, AlgSHA384},
+		{x509.SHA384WithRSAPSS, AlgSHA384},
+		{x509.ECDSAWithSHA384, AlgSHA384},
+		{x509.SHA512WithRSA, AlgSHA512},
+		{x509.SHA512WithRSAPSS, AlgSHA512},
+		{x509.ECDSAWithSHA512, AlgSHA512},
+		{x509.PureEd25519, ""},
+	}
+	for _, tc := range cases {
+		if got := SignatureAlgorithmHash(tc.alg); got != tc.want {
+			t.Errorf("SignatureAlgorithmHash(%v) = %q, want %q", tc.alg, got, tc.want)
+		}
+	}
+}
+
+func TestTLS12DHEServerKeyExchange2048(t *testing.T) {
+	// 2048-bit prime placeholder with a leading 0x00 padding byte.
+	dhP := make([]byte, 257)
+	dhP[0] = 0x00
+	dhP[1] = 0xFF
+	dhP[256] = 0x01
+
+	shBody := buildTestServerHelloBody(0x0303, bytes.Repeat([]byte{0x66}, 32), 0x009E, nil) // TLS_DHE_RSA_WITH_AES_128_GCM_SHA256
+	shRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHello, shBody))
+	skexRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerKeyExchange, buildTestSKEXDHE(dhP)))
+	shdRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHelloDone, nil))
+
+	var stream []byte
+	stream = append(stream, shRec...)
+	stream = append(stream, skexRec...)
+	stream = append(stream, shdRec...)
+
+	store := NewFindingStore("")
+	parser := NewTLSStreamParser(StreamCallbacks{
+		OnServerHandshake: func(hs *ServerHandshakeInfo) {
+			store.RecordServerHandshake("127.0.0.1:4433", "127.0.0.1:53000", hs)
+		},
+	})
+	if err := parser.Feed(stream); err != nil {
+		t.Fatalf("Feed failed: %v", err)
+	}
+
+	got := store.Findings()
+	if _, ok := findFinding(got, AlgDH, intPtr(2048)); !ok {
+		t.Fatalf("expected DH 2048 finding, got %+v", got)
+	}
+}
+
+func TestTLS12SessionResumptionCCS(t *testing.T) {
+	shBody := buildTestServerHelloBody(0x0303, bytes.Repeat([]byte{0x77}, 32), 0xC02F, nil)
+	shRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHello, shBody))
+	ccsRec := wrapTLSRecord(recordTypeChangeCipherSpec, 0x0303, []byte{0x01})
+
+	var stream []byte
+	stream = append(stream, shRec...)
+	stream = append(stream, ccsRec...)
+
+	store := NewFindingStore("")
+	callCount := 0
+	parser := NewTLSStreamParser(StreamCallbacks{
+		OnServerHandshake: func(hs *ServerHandshakeInfo) {
+			callCount++
+			store.RecordServerHandshake("127.0.0.1:4433", "127.0.0.1:54000", hs)
+		},
+	})
+	if err := parser.Feed(stream); err != nil {
+		t.Fatalf("Feed failed: %v", err)
+	}
+	if callCount != 1 {
+		t.Fatalf("expected 1 callback on session resumption CCS, got %d", callCount)
+	}
+
+	got := store.Findings()
+	f, ok := findFinding(got, AlgRSA, nil)
+	if !ok {
+		t.Fatalf("expected RSA auth finding with key_size null, got %+v", got)
+	}
+	if f.Confidence != ConfidenceMedium {
+		t.Fatalf("expected medium confidence when cert not seen, got %q", f.Confidence)
+	}
+}
+
+func TestMalformedCertificateAndSKEXNeverPanic(t *testing.T) {
+	shBody := buildTestServerHelloBody(0x0303, bytes.Repeat([]byte{0x88}, 32), 0xC02F, nil)
+	shRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHello, shBody))
+	badCertRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeCertificate, []byte{0x00, 0x00, 0x05, 0xDE, 0xAD}))
+	badSKEXRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerKeyExchange, []byte{0x03, 0x00}))
+	shdRec := wrapTLSRecord(recordTypeHandshake, 0x0303, wrapHandshake(handshakeServerHelloDone, nil))
+
+	var stream []byte
+	stream = append(stream, shRec...)
+	stream = append(stream, badCertRec...)
+	stream = append(stream, badSKEXRec...)
+	stream = append(stream, shdRec...)
+
+	store := NewFindingStore("")
+	parser := NewTLSStreamParser(StreamCallbacks{
+		OnServerHandshake: func(hs *ServerHandshakeInfo) {
+			store.RecordServerHandshake("127.0.0.1:4433", "127.0.0.1:55000", hs)
+		},
+	})
+	if err := parser.Feed(stream); err != nil {
+		t.Fatalf("Feed failed on malformed cert/SKEX: %v", err)
+	}
+
+	got := store.Findings()
+	if _, ok := findFinding(got, AlgECDH, nil); ok {
+		t.Fatalf("expected no bogus ECDH finding on malformed SKEX, got %+v", got)
+	}
+	if _, ok := findFinding(got, AlgRSA, nil); !ok {
+		t.Fatalf("expected fallback RSA (null, medium) when cert failed to parse, got %+v", got)
+	}
+}
+
+func TestDedupeAndLateClientHelloServiceEnrichment(t *testing.T) {
+	store := NewFindingStore("")
+
+	// Server handshake arrives FIRST (before ClientHello goroutine).
+	hs := &ServerHandshakeInfo{
+		ServerHello: &ServerHelloInfo{
+			NegotiatedVersion: 0x0304,
+			CipherSuite:       0x1302,
+			NamedGroup:        0x001D,
+		},
+	}
+	store.RecordServerHandshake("10.0.0.5:443", "10.0.0.1:56000", hs)
+
+	// Confirm service is initially nil.
+	for _, f := range store.Findings() {
+		if f.Service != nil {
+			t.Fatalf("expected nil service before ClientHello, got %q", *f.Service)
+		}
+	}
+
+	// ClientHello arrives AFTER server handshake with SNI "payments.internal".
+	ch := &ClientHelloInfo{
+		HighestVersion: 0x0304,
+		CipherSuites:   []uint16{0x1302},
+		SNI:            "payments.internal",
+	}
+	store.RecordClientHello("10.0.0.1:56000", "10.0.0.5:443", ch)
+
+	// Every finding from that connection should now have service = "payments.internal".
+	for _, f := range store.Findings() {
+		if f.Service == nil || *f.Service != "payments.internal" {
+			t.Fatalf("expected service payments.internal after late ClientHello, got %+v", f)
+		}
+	}
+
+	// Re-recording the same finding with lower confidence must NOT downgrade it.
+	store.RecordServerHandshake("10.0.0.5:443", "10.0.0.1:56001", &ServerHandshakeInfo{
+		ServerHello: &ServerHelloInfo{
+			NegotiatedVersion: 0x0304,
+			CipherSuite:       0x1302,
+			NamedGroup:        0x001D,
+			Partial:           true,
+		},
+	})
+	if f, ok := findFinding(store.Findings(), AlgAES, intPtr(256)); !ok || f.Confidence != ConfidenceHigh {
+		t.Fatalf("expected confidence to remain high after duplicate low-confidence finding, got %+v", f)
 	}
 }

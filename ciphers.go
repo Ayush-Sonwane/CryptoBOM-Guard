@@ -137,6 +137,15 @@ var cipherSuites = map[uint16]string{
 	0xC015: "TLS_ECDH_anon_WITH_NULL_SHA",
 }
 
+// SuiteParts holds the decomposed cryptographic primitives of a TLS cipher suite.
+type SuiteParts struct {
+	KeyExchange string // ECDH, DH, RSA, or "" (for TLS 1.3)
+	Auth        string // RSA, ECDSA, "DSA" (log only), or ""
+	Cipher      string // canonical bulk cipher name (or "RC2" for legacy export RC2)
+	CipherBits  *int   // key size in bits, or nil if unknown/NULL
+	Hash        string // canonical hash/MAC/PRF name
+}
+
 // CipherName returns the standard name for a 16-bit cipher suite ID,
 // or "UNKNOWN_0xXXXX" if the ID is not in cipherSuites.
 func CipherName(id uint16) string {
@@ -144,6 +153,126 @@ func CipherName(id uint16) string {
 		return name
 	}
 	return fmt.Sprintf("UNKNOWN_0x%04X", id)
+}
+
+// DecomposeCipherSuite splits a cipher suite into key exchange, authentication,
+// bulk cipher, key size, and hash using token rules on its IANA name.
+func DecomposeCipherSuite(id uint16) SuiteParts {
+	name, ok := cipherSuites[id]
+	if !ok {
+		return SuiteParts{}
+	}
+
+	var parts SuiteParts
+
+	// Split "<kex_and_auth>_WITH_<cipher_and_hash>" when present.
+	// TLS 1.3 suites have no "_WITH_" segment, so KeyExchange and Auth stay "".
+	prefix := ""
+	cipherPart := name
+	if idx := strings.Index(name, "_WITH_"); idx >= 0 {
+		prefix = name[:idx]
+		cipherPart = name[idx+len("_WITH_"):]
+	}
+
+	// Key exchange and authentication from the prefix (TLS 1.2 and older).
+	if prefix != "" {
+		switch {
+		case strings.HasPrefix(prefix, "TLS_ECDHE_"), strings.HasPrefix(prefix, "TLS_ECDH_"):
+			parts.KeyExchange = AlgECDH
+		case strings.HasPrefix(prefix, "TLS_DHE_"), strings.HasPrefix(prefix, "TLS_DH_"):
+			parts.KeyExchange = AlgDH
+		case prefix == "TLS_RSA" || strings.HasPrefix(prefix, "TLS_RSA_"):
+			parts.KeyExchange = AlgRSA
+		}
+
+		switch {
+		case strings.Contains(prefix, "ECDSA"):
+			parts.Auth = AlgECDSA
+		case strings.Contains(prefix, "RSA"):
+			parts.Auth = AlgRSA
+		case strings.Contains(prefix, "DSS"):
+			parts.Auth = "DSA" // logged only, not emitted as a canonical finding
+		}
+	}
+
+	// Bulk cipher and key size from the cipher portion.
+	// Check 3DES_EDE before DES_CBC because "3DES" contains "DES".
+	switch {
+	case strings.Contains(cipherPart, "AES_128"):
+		parts.Cipher = AlgAES
+		parts.CipherBits = intPtr(128)
+	case strings.Contains(cipherPart, "AES_256"):
+		parts.Cipher = AlgAES
+		parts.CipherBits = intPtr(256)
+	case strings.Contains(cipherPart, "3DES_EDE"):
+		parts.Cipher = Alg3DES
+		parts.CipherBits = intPtr(168)
+	case strings.Contains(cipherPart, "DES40"):
+		parts.Cipher = AlgDES
+		parts.CipherBits = intPtr(40)
+	case strings.Contains(cipherPart, "DES_CBC"):
+		parts.Cipher = AlgDES
+		parts.CipherBits = intPtr(56)
+	case strings.Contains(cipherPart, "RC4_128"):
+		parts.Cipher = AlgRC4
+		parts.CipherBits = intPtr(128)
+	case strings.Contains(cipherPart, "RC4_56"):
+		parts.Cipher = AlgRC4
+		parts.CipherBits = intPtr(56)
+	case strings.Contains(cipherPart, "RC4_40"):
+		parts.Cipher = AlgRC4
+		parts.CipherBits = intPtr(40)
+	case strings.Contains(cipherPart, "RC2_CBC_40"):
+		parts.Cipher = "RC2"
+		parts.CipherBits = intPtr(40)
+	case strings.Contains(cipherPart, "CHACHA20"):
+		parts.Cipher = AlgCHACHA20
+		parts.CipherBits = intPtr(256)
+	case strings.Contains(cipherPart, "NULL"):
+		parts.Cipher = AlgNULL
+		parts.CipherBits = nil
+	}
+
+	// Hash / MAC / PRF from the final underscore-separated token.
+	tokens := strings.Split(cipherPart, "_")
+	last := tokens[len(tokens)-1]
+	switch last {
+	case "SHA":
+		parts.Hash = AlgSHA1
+	case "SHA256":
+		parts.Hash = AlgSHA256
+	case "SHA384":
+		parts.Hash = AlgSHA384
+	case "MD5":
+		parts.Hash = AlgMD5
+	case "NULL":
+		parts.Hash = AlgNULL
+	default:
+		// RFC 6655 / RFC 7251 TLS 1.2 CCM suites omit "_SHA256" from their name
+		// and implicitly use SHA-256 as the PRF.
+		if strings.Contains(cipherPart, "CCM") {
+			parts.Hash = AlgSHA256
+		}
+	}
+
+	return parts
+}
+
+// suiteUsesECDHE reports whether a cipher suite negotiates an ephemeral ECDHE
+// key exchange (and therefore carries a ServerKeyExchange EC curve message).
+func suiteUsesECDHE(id uint16) bool {
+	name, ok := cipherSuites[id]
+	return ok && strings.Contains(name, "ECDHE_")
+}
+
+// suiteUsesDHE reports whether a cipher suite negotiates an ephemeral DHE
+// (or DH_anon) key exchange (and therefore carries a ServerKeyExchange dh_p).
+func suiteUsesDHE(id uint16) bool {
+	name, ok := cipherSuites[id]
+	if !ok {
+		return false
+	}
+	return strings.Contains(name, "_DHE_") || strings.Contains(name, "_DH_anon_")
 }
 
 // IsGREASE reports whether a 16-bit TLS value is an RFC 8701 GREASE placeholder
