@@ -188,7 +188,7 @@ then
         echo "Optional TLS 1.0 skipped (openssl s_server rejected -tls1)."
     fi
 fi
-rm -f "$LEGACY_OUT"
+sudo rm -f "$LEGACY_OUT" 2>/dev/null || rm -f "$LEGACY_OUT" 2>/dev/null || true
 
 echo "PASS"
 exit 0
