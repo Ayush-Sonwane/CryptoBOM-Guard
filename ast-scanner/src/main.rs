@@ -19,12 +19,10 @@ pub struct Finding {
 
 #[derive(Default)]
 struct ImportState {
-    /// Local module aliases bound to `hashlib` (defaults to `"hashlib"`).
-    hashlib_modules: HashSet<String>,
-    /// Local names imported directly from `hashlib` mapped to canonical algorithm names.
-    direct_funcs: HashMap<String, String>,
-    /// Local names bound to `hashlib.new`.
-    new_funcs: HashSet<String>,
+    /// Local names bound to Python modules (e.g. `hl` -> `hashlib`, `aes` -> `Crypto.Cipher.AES`).
+    module_aliases: HashMap<String, String>,
+    /// Local names bound to imported symbols (e.g. `md5` -> `hashlib.md5`).
+    symbol_aliases: HashMap<String, String>,
 }
 
 /// Normalize Python hashlib algorithm names to canonical team names.
@@ -32,7 +30,7 @@ fn canonical_hash_algorithm(name: &str) -> Option<&'static str> {
     let cleaned = name.trim().to_ascii_lowercase().replace(['-', '_'], "");
     match cleaned.as_str() {
         "md5" => Some("MD5"),
-        "sha1" => Some("SHA-1"),
+        "sha1" | "sha" => Some("SHA-1"),
         "sha256" => Some("SHA-256"),
         "sha384" => Some("SHA-384"),
         "sha512" => Some("SHA-512"),
@@ -46,13 +44,131 @@ fn normalize_location(path: &Path, line: usize) -> String {
     format!("{}:{}", display, line)
 }
 
+/// Map a resolved dotted symbol path to `(algorithm, key_size, confidence)`.
+fn classify_crypto_symbol(full: &str, args: Option<Node>, source: &[u8]) -> Option<(&'static str, Option<u32>, &'static str)> {
+    // Normalize PyCryptodome namespace aliases (`Cryptodome.*` -> `Crypto.*`).
+    let normalized = full
+        .strip_prefix("Cryptodome.")
+        .map(|rest| format!("Crypto.{}", rest))
+        .unwrap_or_else(|| full.to_string());
+    let f = normalized.as_str();
+
+    // --- hashlib ---
+    if let Some(rest) = f.strip_prefix("hashlib.") {
+        if rest == "new" {
+            let alg_arg = extract_hashlib_new_arg(args?, source)?;
+            let alg = canonical_hash_algorithm(&alg_arg)?;
+            return Some((alg, None, "high"));
+        }
+        let alg = canonical_hash_algorithm(rest)?;
+        return Some((alg, None, "high"));
+    }
+
+    // --- PyCryptodome / PyCrypto ciphers ---
+    if let Some(rest) = f.strip_prefix("Crypto.Cipher.") {
+        let base = rest.split('.').next().unwrap_or(rest);
+        return match base {
+            "DES" => Some(("DES", Some(56), "high")),
+            "DES3" => Some(("3DES", Some(168), "high")),
+            "ARC4" => Some(("RC4", None, "high")),
+            "AES" => Some(("AES", None, "high")),
+            "ChaCha20" | "ChaCha20_Poly1305" => Some(("CHACHA20", Some(256), "high")),
+            _ => None,
+        };
+    }
+
+    // --- PyCryptodome / PyCrypto hashes ---
+    if let Some(rest) = f.strip_prefix("Crypto.Hash.") {
+        let base = rest.split('.').next().unwrap_or(rest);
+        let alg = canonical_hash_algorithm(base)?;
+        return Some((alg, None, "high"));
+    }
+
+    // --- PyCryptodome / PyCrypto public keys ---
+    if let Some(rest) = f.strip_prefix("Crypto.PublicKey.") {
+        return match rest {
+            "RSA.generate" => {
+                let bits = args.and_then(|a| extract_int_arg(a, source, "bits", 0));
+                Some(("RSA", bits, "high"))
+            }
+            "RSA.import_key" | "RSA.importKey" => Some(("RSA", None, "medium")),
+            "ECC.generate" => {
+                let curve = args
+                    .and_then(|a| extract_string_arg(a, source, "curve", 0))
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if curve.contains("ed25519") {
+                    Some(("Ed25519", Some(256), "high"))
+                } else {
+                    Some(("ECDSA", curve_bit_size(&curve), "high"))
+                }
+            }
+            _ => None,
+        };
+    }
+
+    // --- cryptography.hazmat hashes ---
+    if let Some(rest) = f.strip_prefix("cryptography.hazmat.primitives.hashes.") {
+        let alg = canonical_hash_algorithm(rest)?;
+        return Some((alg, None, "high"));
+    }
+
+    // --- cryptography.hazmat ciphers ---
+    if let Some(rest) = f.strip_prefix("cryptography.hazmat.primitives.ciphers.algorithms.") {
+        return match rest {
+            "AES" => Some(("AES", None, "high")),
+            "AES128" => Some(("AES", Some(128), "high")),
+            "AES256" => Some(("AES", Some(256), "high")),
+            "TripleDES" => Some(("3DES", Some(168), "high")),
+            "ARC4" => Some(("RC4", None, "high")),
+            "ChaCha20" => Some(("CHACHA20", Some(256), "high")),
+            _ => None,
+        };
+    }
+
+    // --- cryptography.hazmat asymmetric ---
+    match f {
+        "cryptography.hazmat.primitives.asymmetric.rsa.generate_private_key" => {
+            let bits = args.and_then(|a| extract_int_arg(a, source, "key_size", 1));
+            return Some(("RSA", bits, "high"));
+        }
+        "cryptography.hazmat.primitives.asymmetric.ec.generate_private_key" => {
+            return Some(("ECDSA", None, "high"));
+        }
+        "cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PrivateKey.generate" => {
+            return Some(("Ed25519", Some(256), "high"));
+        }
+        _ => {}
+    }
+
+    // --- Python ssl legacy protocol constants ---
+    match f {
+        "ssl.PROTOCOL_TLSv1" | "ssl.TLSVersion.TLSv1" => Some(("TLSv1.0", None, "high")),
+        "ssl.PROTOCOL_TLSv1_1" | "ssl.TLSVersion.TLSv1_1" => Some(("TLSv1.1", None, "high")),
+        "ssl.PROTOCOL_TLSv1_2" | "ssl.TLSVersion.TLSv1_2" => Some(("TLSv1.2", None, "high")),
+        "ssl.TLSVersion.TLSv1_3" => Some(("TLSv1.3", None, "high")),
+        _ => None,
+    }
+}
+
+fn curve_bit_size(curve: &str) -> Option<u32> {
+    if curve.contains("256") || curve.contains("p-256") || curve.contains("prime256") {
+        Some(256)
+    } else if curve.contains("384") {
+        Some(384)
+    } else if curve.contains("521") {
+        Some(521)
+    } else {
+        None
+    }
+}
+
 /// Extract unquoted text from a Python string literal AST node.
 /// Returns `None` for non-literal expressions (e.g., variables or f-strings with expressions).
 fn extract_string_literal(node: Node, source: &[u8]) -> Option<String> {
     if node.kind() != "string" {
         return None;
     }
-    // Reject strings containing interpolations.
     for i in 0..node.named_child_count() {
         if let Some(child) = node.named_child(i) {
             if child.kind() == "interpolation" {
@@ -74,24 +190,83 @@ fn extract_string_literal(node: Node, source: &[u8]) -> Option<String> {
     Some(parts.concat())
 }
 
-/// Extract the algorithm string from the first argument (or `name=...`) of `hashlib.new(...)`.
-fn extract_hashlib_new_arg(args_node: Node, source: &[u8]) -> Option<String> {
+fn extract_int_literal(node: Node, source: &[u8]) -> Option<u32> {
+    if node.kind() != "integer" {
+        return None;
+    }
+    let raw = node.utf8_text(source).ok()?.replace('_', "");
+    raw.parse::<u32>().ok()
+}
+
+fn extract_string_arg(args_node: Node, source: &[u8], kw: &str, pos: usize) -> Option<String> {
+    let mut positional_idx = 0;
     for i in 0..args_node.named_child_count() {
         let arg = args_node.named_child(i)?;
         if arg.kind() == "keyword_argument" {
             let key = arg.child_by_field_name("name")?.utf8_text(source).ok()?;
-            if key == "name" {
+            if key == kw {
                 let val = arg.child_by_field_name("value")?;
                 return extract_string_literal(val, source);
             }
-        } else if i == 0 {
-            return extract_string_literal(arg, source);
+        } else {
+            if positional_idx == pos {
+                return extract_string_literal(arg, source);
+            }
+            positional_idx += 1;
         }
     }
     None
 }
 
-/// First pass: collect `import hashlib [as h]` and `from hashlib import ...`.
+fn extract_int_arg(args_node: Node, source: &[u8], kw: &str, pos: usize) -> Option<u32> {
+    let mut positional_idx = 0;
+    for i in 0..args_node.named_child_count() {
+        let arg = args_node.named_child(i)?;
+        if arg.kind() == "keyword_argument" {
+            let key = arg.child_by_field_name("name")?.utf8_text(source).ok()?;
+            if key == kw {
+                let val = arg.child_by_field_name("value")?;
+                return extract_int_literal(val, source);
+            }
+        } else {
+            if positional_idx == pos {
+                return extract_int_literal(arg, source);
+            }
+            positional_idx += 1;
+        }
+    }
+    None
+}
+
+/// Extract the algorithm string from the first argument (or `name=...`) of `hashlib.new(...)`.
+fn extract_hashlib_new_arg(args_node: Node, source: &[u8]) -> Option<String> {
+    extract_string_arg(args_node, source, "name", 0)
+}
+
+/// Resolve an identifier or dotted attribute expression through collected imports.
+fn resolve_expr(node: Node, source: &[u8], imports: &ImportState) -> Option<String> {
+    match node.kind() {
+        "identifier" => {
+            let name = node.utf8_text(source).ok()?;
+            if let Some(full) = imports.symbol_aliases.get(name) {
+                return Some(full.clone());
+            }
+            if let Some(full) = imports.module_aliases.get(name) {
+                return Some(full.clone());
+            }
+            Some(name.to_string())
+        }
+        "attribute" => {
+            let obj = node.child_by_field_name("object")?;
+            let attr = node.child_by_field_name("attribute")?.utf8_text(source).ok()?;
+            let resolved_obj = resolve_expr(obj, source, imports)?;
+            Some(format!("{}.{}", resolved_obj, attr))
+        }
+        _ => None,
+    }
+}
+
+/// First pass: collect `import ... [as ...]` and `from ... import ... [as ...]`.
 fn collect_imports(node: Node, source: &[u8], imports: &mut ImportState) {
     match node.kind() {
         "import_statement" => {
@@ -99,8 +274,10 @@ fn collect_imports(node: Node, source: &[u8], imports: &mut ImportState) {
             for name_node in node.children_by_field_name("name", &mut cursor) {
                 match name_node.kind() {
                     "dotted_name" => {
-                        if name_node.utf8_text(source).ok() == Some("hashlib") {
-                            imports.hashlib_modules.insert("hashlib".to_string());
+                        if let Ok(full) = name_node.utf8_text(source) {
+                            imports
+                                .module_aliases
+                                .insert(full.to_string(), full.to_string());
                         }
                     }
                     "aliased_import" => {
@@ -110,8 +287,10 @@ fn collect_imports(node: Node, source: &[u8], imports: &mut ImportState) {
                         let alias = name_node
                             .child_by_field_name("alias")
                             .and_then(|n| n.utf8_text(source).ok());
-                        if let (Some("hashlib"), Some(alias_name)) = (orig, alias) {
-                            imports.hashlib_modules.insert(alias_name.to_string());
+                        if let (Some(orig_name), Some(alias_name)) = (orig, alias) {
+                            imports
+                                .module_aliases
+                                .insert(alias_name.to_string(), orig_name.to_string());
                         }
                     }
                     _ => {}
@@ -122,7 +301,7 @@ fn collect_imports(node: Node, source: &[u8], imports: &mut ImportState) {
             let module = node
                 .child_by_field_name("module_name")
                 .and_then(|n| n.utf8_text(source).ok());
-            if module == Some("hashlib") {
+            if let Some(mod_name) = module {
                 let mut cursor = node.walk();
                 for name_node in node.children_by_field_name("name", &mut cursor) {
                     let (orig, local) = match name_node.kind() {
@@ -141,13 +320,9 @@ fn collect_imports(node: Node, source: &[u8], imports: &mut ImportState) {
                         _ => (None, None),
                     };
                     if let (Some(orig_name), Some(local_name)) = (orig, local) {
-                        if orig_name == "new" {
-                            imports.new_funcs.insert(local_name.to_string());
-                        } else if let Some(alg) = canonical_hash_algorithm(orig_name) {
-                            imports
-                                .direct_funcs
-                                .insert(local_name.to_string(), alg.to_string());
-                        }
+                        imports
+                            .symbol_aliases
+                            .insert(local_name.to_string(), format!("{}.{}", mod_name, orig_name));
                     }
                 }
             }
@@ -162,13 +337,34 @@ fn collect_imports(node: Node, source: &[u8], imports: &mut ImportState) {
     }
 }
 
-/// Second pass: walk AST calls and emit deduplicated findings.
-fn collect_calls(
+fn push_finding(
+    seen: &mut HashSet<(String, Option<u32>, String)>,
+    findings: &mut Vec<Finding>,
+    algorithm: &str,
+    key_size: Option<u32>,
+    location: String,
+    confidence: &str,
+) {
+    let key = (algorithm.to_string(), key_size, location.clone());
+    if seen.insert(key) {
+        findings.push(Finding {
+            source: "ast".to_string(),
+            algorithm: algorithm.to_string(),
+            key_size,
+            location,
+            service: None,
+            confidence: confidence.to_string(),
+        });
+    }
+}
+
+/// Second pass: walk AST calls and legacy `ssl.*` protocol attributes.
+fn collect_findings(
     node: Node,
     source: &[u8],
     file_path: &Path,
     imports: &ImportState,
-    seen: &mut HashSet<(String, String)>,
+    seen: &mut HashSet<(String, Option<u32>, String)>,
     findings: &mut Vec<Finding>,
 ) {
     if node.kind() == "call" {
@@ -176,60 +372,45 @@ fn collect_calls(
             node.child_by_field_name("function"),
             node.child_by_field_name("arguments"),
         ) {
-            let mut matched_alg: Option<String> = None;
-
-            match func.kind() {
-                "attribute" => {
-                    let obj = func
-                        .child_by_field_name("object")
-                        .and_then(|n| n.utf8_text(source).ok());
-                    let attr = func
-                        .child_by_field_name("attribute")
-                        .and_then(|n| n.utf8_text(source).ok());
-                    if let (Some(obj_name), Some(attr_name)) = (obj, attr) {
-                        if imports.hashlib_modules.contains(obj_name) {
-                            if attr_name == "new" {
-                                if let Some(alg_arg) = extract_hashlib_new_arg(args, source) {
-                                    if let Some(alg) = canonical_hash_algorithm(&alg_arg) {
-                                        matched_alg = Some(alg.to_string());
-                                    }
-                                }
-                            } else if let Some(alg) = canonical_hash_algorithm(attr_name) {
-                                matched_alg = Some(alg.to_string());
-                            }
-                        }
-                    }
+            if let Some(resolved) = resolve_expr(func, source, imports) {
+                if let Some((alg, key_size, conf)) =
+                    classify_crypto_symbol(&resolved, Some(args), source)
+                {
+                    let line = func.start_position().row + 1;
+                    push_finding(
+                        seen,
+                        findings,
+                        alg,
+                        key_size,
+                        normalize_location(file_path, line),
+                        conf,
+                    );
                 }
-                "identifier" => {
-                    if let Ok(name) = func.utf8_text(source) {
-                        if let Some(alg) = imports.direct_funcs.get(name) {
-                            matched_alg = Some(alg.clone());
-                        } else if imports.new_funcs.contains(name) {
-                            if let Some(alg_arg) = extract_hashlib_new_arg(args, source) {
-                                if let Some(alg) = canonical_hash_algorithm(&alg_arg) {
-                                    matched_alg = Some(alg.to_string());
-                                }
-                            }
-                        }
-                    }
-                }
-                _ => {}
             }
-
-            if let Some(algorithm) = matched_alg {
-                // Tree-sitter rows are 0-indexed, so add 1 for human-readable line numbers.
-                let line = func.start_position().row + 1;
-                let location = normalize_location(file_path, line);
-                let key = (algorithm.clone(), location.clone());
-                if seen.insert(key) {
-                    findings.push(Finding {
-                        source: "ast".to_string(),
-                        algorithm,
-                        key_size: None,
-                        location,
-                        service: None,
-                        confidence: "high".to_string(),
-                    });
+        }
+    } else if node.kind() == "attribute" {
+        // Detect standalone ssl protocol constants (e.g. `ssl.PROTOCOL_TLSv1`).
+        let is_call_callee = node
+            .parent()
+            .map(|p| p.kind() == "call" && p.child_by_field_name("function") == Some(node))
+            .unwrap_or(false);
+        let is_attr_base = node.parent().map(|p| p.kind() == "attribute").unwrap_or(false);
+        if !is_call_callee && !is_attr_base {
+            if let Some(resolved) = resolve_expr(node, source, imports) {
+                if resolved.starts_with("ssl.") {
+                    if let Some((alg, key_size, conf)) =
+                        classify_crypto_symbol(&resolved, None, source)
+                    {
+                        let line = node.start_position().row + 1;
+                        push_finding(
+                            seen,
+                            findings,
+                            alg,
+                            key_size,
+                            normalize_location(file_path, line),
+                            conf,
+                        );
+                    }
                 }
             }
         }
@@ -237,7 +418,7 @@ fn collect_calls(
 
     for i in 0..node.named_child_count() {
         if let Some(child) = node.named_child(i) {
-            collect_calls(child, source, file_path, imports, seen, findings);
+            collect_findings(child, source, file_path, imports, seen, findings);
         }
     }
 }
@@ -255,15 +436,20 @@ pub fn scan_python_source(source_code: &str, file_path: &Path) -> Result<Vec<Fin
         .ok_or_else(|| format!("tree-sitter failed to parse '{}'", file_path.display()))?;
 
     let mut imports = ImportState::default();
-    // Always treat bare `hashlib.*` calls as valid even in snippets missing an import.
-    imports.hashlib_modules.insert("hashlib".to_string());
+    // Always recognize bare `hashlib.*` and `ssl.*` calls even in snippets without imports.
+    imports
+        .module_aliases
+        .insert("hashlib".to_string(), "hashlib".to_string());
+    imports
+        .module_aliases
+        .insert("ssl".to_string(), "ssl".to_string());
 
     let src_bytes = source_code.as_bytes();
     collect_imports(tree.root_node(), src_bytes, &mut imports);
 
     let mut seen = HashSet::new();
     let mut findings = Vec::new();
-    collect_calls(
+    collect_findings(
         tree.root_node(),
         src_bytes,
         file_path,
@@ -292,7 +478,10 @@ fn collect_python_files(target: &Path, out: &mut Vec<PathBuf>) -> Result<(), Str
         let path = entry.path();
         if path.is_dir() {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if matches!(name, ".git" | "target" | "__pycache__" | ".venv" | "node_modules") {
+            if matches!(
+                name,
+                ".git" | "target" | "__pycache__" | ".venv" | "node_modules"
+            ) {
                 continue;
             }
             collect_python_files(&path, out)?;
@@ -329,7 +518,9 @@ pub fn scan_path(target: &Path) -> Result<Vec<Finding>, String> {
         }
     }
 
-    all_findings.sort_by(|a, b| (&a.location, &a.algorithm).cmp(&(&b.location, &b.algorithm)));
+    all_findings.sort_by(|a, b| {
+        (&a.location, &a.algorithm, a.key_size).cmp(&(&b.location, &b.algorithm, b.key_size))
+    });
     Ok(all_findings)
 }
 
@@ -500,6 +691,75 @@ z = hl.sha256(b"ok")
         let got = scan_python_source(code, Path::new("app.py")).unwrap();
         let algs: Vec<&str> = got.iter().map(|f| f.algorithm.as_str()).collect();
         assert_eq!(algs, vec!["MD5", "SHA-1", "SHA-256"]);
+    }
+
+    #[test]
+    fn detects_pycryptodome_ciphers_hashes_and_rsa_keys() {
+        let code = r#"
+from Crypto.Cipher import DES, DES3, ARC4, AES
+from Cryptodome.PublicKey import RSA, ECC
+from Crypto.Hash import MD5
+
+c1 = DES.new(b"8bytekey", DES.MODE_ECB)
+c2 = DES3.new(b"16bytekey1234567", DES3.MODE_CBC)
+c3 = ARC4.new(b"secret")
+c4 = AES.new(b"0123456789abcdef", AES.MODE_GCM)
+k1 = RSA.generate(1024)
+k2 = ECC.generate(curve="P-256")
+h1 = MD5.new(b"x")
+"#;
+        let got = scan_python_source(code, Path::new("payment/crypto.py")).unwrap();
+        let summary: Vec<(&str, Option<u32>)> = got
+            .iter()
+            .map(|f| (f.algorithm.as_str(), f.key_size))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("DES", Some(56)),
+                ("3DES", Some(168)),
+                ("RC4", None),
+                ("AES", None),
+                ("RSA", Some(1024)),
+                ("ECDSA", Some(256)),
+                ("MD5", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn detects_cryptography_hazmat_and_ssl_versions() {
+        let code = r#"
+import ssl
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers import algorithms
+from cryptography.hazmat.primitives.asymmetric import rsa, ed25519
+
+h = hashes.SHA1()
+c1 = algorithms.AES128(b"0123456789abcdef")
+c2 = algorithms.TripleDES(b"x" * 24)
+k1 = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+k2 = ed25519.Ed25519PrivateKey.generate()
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLSv1)
+ctx.minimum_version = ssl.TLSVersion.TLSv1_1
+"#;
+        let got = scan_python_source(code, Path::new("net/tls.py")).unwrap();
+        let summary: Vec<(&str, Option<u32>)> = got
+            .iter()
+            .map(|f| (f.algorithm.as_str(), f.key_size))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("SHA-1", None),
+                ("AES", Some(128)),
+                ("3DES", Some(168)),
+                ("RSA", Some(2048)),
+                ("Ed25519", Some(256)),
+                ("TLSv1.0", None),
+                ("TLSv1.1", None),
+            ]
+        );
     }
 
     #[test]

@@ -13,7 +13,7 @@ on:
 
 jobs:
   go:
-    name: Go checks (gofmt, vet, test, risk_test.sh)
+    name: Go checks (gofmt, vet, race test, live pcap, CycloneDX 1.6)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout (SHA-256 repo compatible)
@@ -29,8 +29,8 @@ jobs:
             git clone --branch "${{ github.ref_name }}" --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" .
           fi
 
-      - name: Install libpcap-dev
-        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
+      - name: Install system deps (libpcap-dev, openssl, python3)
+        run: sudo apt-get update && sudo apt-get install -y libpcap-dev openssl python3
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -54,8 +54,8 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
-      - name: Run go test
-        run: go test -v ./...
+      - name: Run go test with race detector
+        run: go test -race -v ./...
 
       - name: Build binaries
         run: |
@@ -66,8 +66,23 @@ jobs:
       - name: Run scripts/risk_test.sh
         run: bash ./scripts/risk_test.sh
 
+      - name: Run live TLS capture test (scripts/test.sh)
+        run: bash ./scripts/test.sh
+
+      - name: Export and validate CycloneDX 1.6 CBOM
+        run: |
+          ./risk-engine testdata/sample_findings.json --policy policy.yaml -o /tmp/scored.json
+          ./cbom-export --scored /tmp/scored.json -o /tmp/cbom.json
+          ./cbom-export --tls tls_findings.json --scored /tmp/scored.json -o /tmp/merged_cbom.json
+          echo "Downloading cyclonedx-cli..."
+          curl -fsSL -o /tmp/cyclonedx https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.27.2/cyclonedx-linux-x64
+          chmod +x /tmp/cyclonedx
+          /tmp/cyclonedx validate --input-file /tmp/cbom.json --input-format json --input-version v1_6
+          /tmp/cyclonedx validate --input-file /tmp/merged_cbom.json --input-format json --input-version v1_6
+          echo "CycloneDX 1.6 validation PASSED for both CBOM outputs."
+
   rust:
-    name: Rust checks (ast-scanner)
+    name: Rust checks (ast-scanner fmt, clippy, build, test)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -89,9 +104,24 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check rustfmt
+        run: cargo fmt --check
+
+      - name: Run clippy
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Cargo build
         run: cargo build
 
       - name: Cargo test
         run: cargo test
+
+      - name: Smoke test ast-scanner JSON output
+        run: |
+          cargo run --quiet -- sample.py -o /tmp/ast_findings.json
+          cat /tmp/ast_findings.json
+          python3 -c 'import json; d=json.load(open("/tmp/ast_findings.json")); assert len(d)==3 and all(set(x)=={"source","algorithm","key_size","location","service","confidence"} for x in d)'
+          echo "ast-scanner smoke test PASSED."

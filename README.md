@@ -1,66 +1,45 @@
-# CryptoBOM-Guard TLS Sniffer & Risk Engine
+# CryptoBOM-Guard (TLS Sniffer, AST Scanner, Risk Engine & CBOM Exporter)
 
-**Passively inspect TLS handshakes and score cryptographic findings with a YAML policy.**
+**Discover cryptographic primitives in live/offline TLS traffic and Python source code, score them with an editable YAML policy, and export a CycloneDX 1.6 CBOM.**
 
-This Go module (`tlssniffer`) contains two binaries:
+This branch (`TLS-Sniffer`) includes four tools sharing one frozen 6-field JSON finding schema:
 
-1. **`tls-sniffer`** — listens on a live interface or reads a `.pcap` file, reassembles TCP streams with [`gopacket`](https://github.com/google/gopacket), decomposes TLS handshakes into canonical cryptographic primitives, and writes `tls_findings.json`.
-2. **`risk-engine`** — reads findings JSON from **any** scanner (`ast`, `binary`, or `tls`), evaluates them against `policy.yaml`, and writes `scored.json` with `risk`, `reason`, and `replacement`.
+1. **`tls-sniffer`** (Go) — passively captures live traffic or reads `.pcap` files, reassembles TCP streams with [`gopacket`](https://github.com/google/gopacket), and decomposes TLS 1.0–1.3 handshakes into canonical primitives (`tls_findings.json`).
+2. **`ast-scanner`** (Rust) — parses Python source files or directories with Tree-sitter and detects `hashlib`, `Crypto` / `Cryptodome` (PyCryptodome), `cryptography.hazmat`, and legacy `ssl` protocol usage (`ast_findings.json`).
+3. **`risk-engine`** (Go) — evaluates findings from **any** scanner (`ast`, `binary`, or `tls`) against `policy.yaml` and emits `scored.json` with `risk`, `reason`, and `replacement`.
+4. **`cbom-export`** (Go) — merges findings from `--ast`, `--tls`, `--binary`, and/or `--scored`, assigns deterministic IDs (`F-001`, `F-002`, …), and writes a **CycloneDX 1.6 JSON CBOM** (`cbom.json`).
 
 ```
-interface / .pcap -> TCP reassembly -> TLS decomposition -> tls_findings.json
-                                                                  |
-                                      ast / binary / tls JSON -> risk-engine (policy.yaml) -> scored.json
+interface / .pcap ──► tls-sniffer ──► tls_findings.json ┐
+Python source     ──► ast-scanner ──► ast_findings.json ├─► risk-engine (policy.yaml) ──► scored.json ──► cbom-export ──► cbom.json
+binary scanner    ──► (external)  ──► bin_findings.json ┘                                                               (CycloneDX 1.6)
 ```
 
-## Quick start
-
-Tested setup: Ubuntu Linux or WSL2.
+## Quick start (Ubuntu / WSL2)
 
 ```bash
 # 1. Install dependencies
 sudo apt update
 sudo apt install -y golang-go libpcap-dev openssl tcpdump python3
 
-# 2. Fetch Go dependencies and build both binaries
-go mod tidy
+# 2. Build the Go binaries
 go build -o tls-sniffer .
 go build -o risk-engine ./cmd/risk-engine
+go build -o cbom-export ./cmd/cbom-export
 
-# 3. Capture TLS traffic on localhost port 4433
+# 3. Build the Rust AST scanner
+cd ast-scanner && cargo build --release && cd ..
+
+# 4. Run the full pipeline
+./ast-scanner/target/release/ast-scanner path/to/python -o ast_findings.json
 sudo ./tls-sniffer -i lo -port 4433 -o tls_findings.json
-
-# 4. Score findings with policy.yaml
 ./risk-engine tls_findings.json --policy policy.yaml -o scored.json
+./cbom-export --ast ast_findings.json --scored scored.json -o cbom.json
 ```
 
-Press `Ctrl+C` to stop live capture. Final results are saved on exit.
+## Frozen 6-field finding schema
 
-## `tls-sniffer` usage
-
-**Live capture** requires root or `CAP_NET_RAW` / `CAP_NET_ADMIN`:
-
-```bash
-sudo setcap cap_net_raw,cap_net_admin=eip ./tls-sniffer
-./tls-sniffer -i lo -port 4433 -o tls_findings.json
-```
-
-**Offline `.pcap` analysis** needs no special privileges:
-
-```bash
-./tls-sniffer -r capture.pcap -port 4433 -o tls_findings.json
-```
-
-| Option | Default | What it does |
-|---|---|---|
-| `-i` | `lo` | Network interface to capture on |
-| `-port` | `4433` | TCP port to watch (BPF filter `tcp port <port>`) |
-| `-o` | `tls_findings.json` | Output JSON path |
-| `-r` | *(empty)* | Read from a `.pcap` file instead of a live interface |
-
-## Output model (frozen 6-field schema)
-
-The sniffer emits **only** these 6 fields per finding (no `id`, `risk`, `reason`, or `replacement`):
+Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):
 
 ```json
 [
@@ -71,50 +50,18 @@ The sniffer emits **only** these 6 fields per finding (no `id`, `risk`, `reason`
     "location": "127.0.0.1:4433",
     "service": "api.local",
     "confidence": "high"
-  },
-  {
-    "source": "tls",
-    "algorithm": "ECDH",
-    "key_size": 256,
-    "location": "127.0.0.1:4433",
-    "service": "api.local",
-    "confidence": "high"
-  },
-  {
-    "source": "tls",
-    "algorithm": "AES",
-    "key_size": 256,
-    "location": "127.0.0.1:4433",
-    "service": "api.local",
-    "confidence": "high"
-  },
-  {
-    "source": "tls",
-    "algorithm": "SHA-384",
-    "key_size": null,
-    "location": "127.0.0.1:4433",
-    "service": "api.local",
-    "confidence": "high"
   }
 ]
 ```
 
-### How decomposition works
-
-Instead of emitting combined strings like `"TLSv1.3 TLS_AES_256_GCM_SHA384"`, each completed server handshake is split into individual canonical findings:
-
-1. **Protocol version**: `TLSv1.3`, `TLSv1.2`, `TLSv1.1`, `TLSv1.0` (`key_size: null`, `confidence: "high"`).
-2. **Key exchange**:
-   - TLS 1.3: from the `ServerHello` `key_share` extension (`0x0033`).
-   - TLS 1.2 and older: from `ServerKeyExchange` (`named_curve` for ECDHE, bit length of `dh_p` for DHE), or from the leaf certificate for static `TLS_RSA_WITH_...`.
-3. **Certificate public key (TLS 1.2 and older only)**: `RSA`, `ECDSA`, or `Ed25519` with real bit size from the leaf certificate. If the certificate was not seen (e.g., session resumption or parse failure), the cipher suite authentication algorithm is emitted with `key_size: null` and `confidence: "medium"`.
-4. **Certificate signature hash (TLS 1.2 and older only)**: `MD5`, `SHA-1`, `SHA-256`, `SHA-384`, or `SHA-512` from `cert.SignatureAlgorithm` (`PureEd25519` emits no hash finding).
-5. **Bulk cipher**: `AES` (128/256), `3DES` (168), `DES` (56/40), `RC4` (128/56/40), `CHACHA20` (256), or `NULL` (`null`).
-6. **Hash / MAC / PRF**: `MD5`, `SHA-1`, `SHA-256`, or `SHA-384` from the negotiated cipher suite.
-
-Weak ciphers **offered** by a client (`DES`, `3DES`, `RC4`, `NULL`, and `EXPORT` suites mapped to their underlying cipher) are emitted with `confidence: "medium"`. ClientHello-only connections and malformed/partial handshakes are logged with `log.Printf` rather than written as non-canonical findings.
-
-Findings are deduplicated by `(algorithm, key_size, location)`. On duplicates, the highest confidence is kept and a non-null `service` (SNI) fills in any earlier `null` — even if the `ClientHello` arrives after the server handshake goroutine finishes.
+| Field | Meaning |
+|---|---|
+| `source` | `"tls"`, `"ast"`, or `"binary"` |
+| `algorithm` | Canonical team name (see table below) |
+| `key_size` | Key size in bits, or `null` if unknown / not applicable |
+| `location` | Server `ip:port` (TLS) or `path/to/file.py:line` (AST) |
+| `service` | SNI hostname (TLS), or `null` |
+| `confidence` | `"high"`, `"medium"`, or `"low"` |
 
 ### Canonical algorithm names (`names.go`)
 
@@ -125,108 +72,86 @@ Findings are deduplicated by `(algorithm, key_size, location)`. On duplicates, t
 | Asymmetric / KEX | `RSA`, `ECDSA`, `Ed25519`, `ECDH`, `DH`, `ML-KEM` |
 | Protocol version | `TLSv1.0`, `TLSv1.1`, `TLSv1.2`, `TLSv1.3` (plus `SSLv3`) |
 
-## `risk-engine` usage
+## `tls-sniffer`
 
 ```bash
-go build -o risk-engine ./cmd/risk-engine
+# Live capture (root or CAP_NET_RAW/CAP_NET_ADMIN)
+sudo ./tls-sniffer -i lo -port 4433 -o tls_findings.json
+
+# Offline pcap analysis (no root required)
+./tls-sniffer -r capture.pcap -port 4433 -o tls_findings.json
+```
+
+- **Decomposed output:** each completed handshake emits separate findings for protocol version, key exchange (`key_share` for TLS 1.3; `ServerKeyExchange` / static RSA for TLS 1.2), leaf certificate public key + signature hash (TLS 1.2 and older only), bulk cipher, and hash/MAC/PRF.
+- **Deduplication & memory hygiene:** deduplicated by `(algorithm, key_size, location, service)` so multiple SNIs on the same server IP/port survive. Late `ClientHello` SNIs safely re-key no-SNI findings without dropping confirmed no-SNI connections. Finished/idle `conns` entries are evicted automatically and JSON writes are batched every 2 s (and flushed on exit).
+- **Weak offered ciphers:** client-offered `DES`, `3DES`, `RC4`, `NULL` (including `EXPORT` suites) emit `confidence: "medium"`. ClientHello-only flows and malformed handshakes are logged, not written as non-canonical findings.
+
+## `ast-scanner` (Python)
+
+```bash
+cd ast-scanner
+cargo run -- sample.py                        # JSON to stdout
+cargo run -- path/to/dir -o ast_findings.json # recursive directory scan
+```
+
+Detects:
+- `hashlib` (`md5`, `sha1`, `sha256`, `sha384`, `sha512`, `new("...")`, `from hashlib import ... [as ...]`, `import hashlib as ...`)
+- `Crypto` / `Cryptodome` (`Cipher`: `DES`, `DES3`, `ARC4`, `AES`, `ChaCha20*`; `Hash`: `MD5`, `SHA*`; `PublicKey`: `RSA.generate(bits)`, `ECC.generate(curve=...)`)
+- `cryptography.hazmat.primitives` (`hashes.*`, `ciphers.algorithms.*`, `asymmetric.rsa`, `ec`, `ed25519`)
+- `ssl` legacy protocol constants (`PROTOCOL_TLSv1*`, `TLSVersion.TLSv1*`)
+
+Ignores comments and non-Python files.
+
+## `risk-engine` & `policy.yaml`
+
+```bash
 ./risk-engine findings.json --policy policy.yaml -o scored.json
 ```
 
-Defaults: `--policy policy.yaml`, `-o scored.json`. Arguments work in either order (positional input file before or after flags).
+Arguments work in either order (input file before or after flags). All rules live in **`policy.yaml`** (clear English `reason` and `replacement` text, no hardcoded rules in Go):
 
-Output preserves the frozen field order: `id` (kept if present, omitted if absent), `source`, `algorithm`, `key_size`, `location`, `service`, `confidence`, `risk`, `reason`, `replacement`.
+- `risk_levels`: `critical`, `high`, `medium`, `low`, `safe`.
+- `aliases` & `pattern_aliases`: normalize variants (`SHA1` → `SHA-1`, `TripleDES` → `3DES`) and composite names (`AES-128-GCM` → `AES` with key size `128`, `AES-256-CBC` → `AES` with key size `256`).
+- `rules`: evaluated top to bottom, **first match wins**. Policy loading fails on unknown risk levels, invalid regexes, empty/ineffective match conditions, or unquoted YAML `NULL` (always quote `"NULL"`).
+- `password-hash-weak` matches whole path/name segments (`auth/`, `login.py`, `user_password.py`), avoiding false positives like `authors.py`.
 
-### `policy.yaml` schema
+## `cbom-export` (CycloneDX 1.6)
 
-All scoring rules live in `policy.yaml` — nothing is hardcoded in Go:
-
-- `risk_levels`: ordered list from worst to best (`critical`, `high`, `medium`, `low`, `safe`).
-- `default`: `{ risk, reason, replacement }` applied when no rule matches.
-- `aliases`: map of variant names to canonical names (matched case-insensitively after stripping spaces and underscores).
-- `rules`: evaluated top to bottom, **first match wins**. Each rule has `name`, `match`, `risk`, `reason`, `replacement`. Supported `match` keys (all ANDed):
-  - `algorithm` (list of canonical names)
-  - `algorithm_regex`
-  - `key_size_lt`, `key_size_gte`, `key_size_null`
-  - `source`
-  - `location_regex`, `service_regex`
-
-#### Example 1: Raise the minimum RSA key size from 2048 to 3072
-
-Change `2048` to `3072` in the two RSA rules in `policy.yaml` (no Go rebuild needed):
-
-```yaml
-  - name: critical-rsa-short
-    match:
-      algorithm: [RSA]
-      key_size_lt: 3072
-    risk: critical
-    reason: "RSA key 3072 bits se chhoti hai"
-    replacement: "Abhi RSA-3072; aage ML-KEM / ML-DSA"
-
-  - name: medium-rsa-ge-3072
-    match:
-      algorithm: [RSA]
-      key_size_gte: 3072
-    risk: medium
-    reason: "RSA quantum computers (Shor's algorithm) se vulnerable hai"
-    replacement: "Abhi RSA-3072; aage ML-KEM (FIPS 203) / ML-DSA (FIPS 204)"
+```bash
+./cbom-export --ast ast_findings.json --tls tls_findings.json --binary binary_findings.json -o cbom.json
+./cbom-export --scored scored.json -o cbom.json
 ```
 
-#### Example 2: Escalate AES-128 for a specific service
-
-Add a rule **above** `low-aes-lt-256`:
-
-```yaml
-  - name: payment-aes-128-high
-    match:
-      algorithm: [AES]
-      key_size_lt: 256
-      service_regex: "(?i)payment"
-    risk: high
-    reason: "Payment service mein AES-128 use ho raha hai"
-    replacement: "Payment data ke liye AES-256-GCM use karo"
-```
+- Deduplicates by `(algorithm, key_size, location, service)` keeping highest confidence and any available risk metadata.
+- Assigns deterministic IDs (`F-001`, `F-002`, …).
+- Maps TLS versions to `protocolProperties` (`type: "tls"`) and algorithms to `algorithmProperties` (`primitive`, `parameterSetIdentifier`, `cryptoFunctions`).
+- Splits `file.py:42` into `evidence.occurrences[].location` + `line`, while leaving `ip:port` endpoints intact.
+- Validates against CycloneDX 1.6 via `cyclonedx-cli validate --input-file cbom.json --input-format json --input-version v1_6`.
 
 ## Known limitations
 
-- **TLS 1.3 certificates are encrypted.** `EncryptedExtensions`, `Certificate`, and `Finished` cannot be read passively, so TLS 1.3 handshakes emit **no** certificate public-key or signature-hash findings.
-- **Hybrid post-quantum groups report only `ML-KEM`.** Groups such as `X25519MLKEM768` (`0x11EC`), `SecP256r1MLKEM768` (`0x11EB`), `SecP384r1MLKEM1024` (`0x11ED`), and `X25519Kyber768Draft00` (`0x6399`) are emitted as `ML-KEM` with `key_size: null`.
-- **HMAC-SHA1 in CBC suites is reported as `SHA-1`.** Suite names ending in `_SHA` (e.g., `TLS_RSA_WITH_AES_128_CBC_SHA`) map to `SHA-1` per the team rule.
-- **Only the leaf certificate is parsed.** Intermediate and root CA certificates in a TLS 1.2 chain are not checked.
-- **Offered suites are only reported for weak ciphers.** Strong offered suites and offered `SHA-1` are skipped to avoid noise.
-- **Password-hashing rule relies on file path hints.** Findings carry no usage context, so the `MD5`/`SHA-1` password rule triggers only when `location` matches `location_regex`.
-- **Non-TCP traffic and already-open connections** (UDP/QUIC/DTLS, or handshakes started before capture) are not reported.
+- **TLS 1.3 certificates are encrypted** and cannot be inspected passively.
+- **Hybrid post-quantum groups** (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, `X25519Kyber768Draft00`) are reported as `ML-KEM` with `key_size: null`.
+- **HMAC-SHA1 in CBC suites** (`*_SHA`) is reported as `SHA-1`.
+- **Only the leaf certificate** is parsed in TLS 1.2.
+- **Password-hashing rule** relies on file path hints because findings carry no usage context.
+- **Binary scanner** lives on a separate branch; `cbom-export --binary` is ready to consume its output.
 
-## Testing
+## Testing & CI
 
 ```bash
+# Go checks (includes offline synthetic pcap test and race detector)
+gofmt -l .
 go vet ./...
-go test -v ./...
+go test -race -v ./...
+bash ./scripts/risk_test.sh
+bash ./scripts/test.sh          # live loopback capture (requires sudo + openssl)
 
-# End-to-end TLS 1.2 + TLS 1.3 + risk scoring test (Linux/WSL with sudo + openssl)
-chmod +x scripts/test.sh scripts/risk_test.sh
-./scripts/risk_test.sh
-./scripts/test.sh
+# Rust checks
+cd ast-scanner
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
-## Code layout
-
-```
-├── main.go                       CLI flags, signal handling, entrypoint
-├── capture.go                    pcap handle and tcpassembly stream factory
-├── names.go                      Canonical algorithm and metadata constants
-├── groups.go                     TLS Supported Group (NamedGroup) lookup table
-├── ciphers.go                    IANA cipher suite table and DecomposeCipherSuite
-├── parser.go                     TLS record, hello, cert, and SKEX parser
-├── output.go                     Frozen 6-field Finding model, dedupe, SNI enrichment
-├── parser_test.go                Parser, cipher, cert, DHE, resumption, dedupe tests
-├── policy.yaml                   YAML risk scoring rules (Hinglish reasons/replacements)
-├── cmd/risk-engine/
-│   ├── main.go                   Policy-driven risk engine CLI
-│   └── main_test.go              Table, alias, password rule, YAML-change, validation tests
-├── testdata/sample_findings.json Sample mixed ast/binary/tls findings for risk_test.sh
-├── scripts/
-│   ├── test.sh                   End-to-end OpenSSL capture + risk-engine check
-│   └── risk_test.sh              Standalone risk-engine smoke test
-└── go.mod                        Go module definition (module tlssniffer)
-```
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of the above on every push/PR to `TLS-Sniffer` and `main`, including live `scripts/test.sh` and `cyclonedx-cli` v1.6 schema validation.

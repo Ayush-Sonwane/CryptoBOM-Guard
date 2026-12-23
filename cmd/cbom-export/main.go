@@ -73,8 +73,9 @@ type CryptoProperties struct {
 
 // AlgorithmProperties maps canonical algorithm metadata to CycloneDX 1.6 fields.
 type AlgorithmProperties struct {
-	Primitive              string `json:"primitive"`
-	ParameterSetIdentifier string `json:"parameterSetIdentifier,omitempty"`
+	Primitive              string   `json:"primitive"`
+	ParameterSetIdentifier string   `json:"parameterSetIdentifier,omitempty"`
+	CryptoFunctions        []string `json:"cryptoFunctions,omitempty"`
 }
 
 // ProtocolProperties maps TLS/SSL protocol versions to CycloneDX 1.6 fields.
@@ -280,30 +281,41 @@ func buildCryptoProperties(alg string, keySize *int) CryptoProperties {
 			AssetType: "protocol",
 			ProtocolProperties: &ProtocolProperties{
 				Type:    "tls",
-				Version: "SSLv3",
+				Version: "3.0",
 			},
 		}
 	}
 
 	primitive := "other"
+	var funcs []string
 	switch alg {
 	case "MD5", "SHA-1", "SHA-256", "SHA-384", "SHA-512":
 		primitive = "hash"
+		funcs = []string{"digest"}
 	case "AES", "DES", "3DES":
 		primitive = "block-cipher"
+		funcs = []string{"encrypt", "decrypt"}
 	case "RC4", "CHACHA20":
 		primitive = "stream-cipher"
+		funcs = []string{"encrypt", "decrypt"}
 	case "RSA":
 		primitive = "pke"
+		funcs = []string{"encrypt", "decrypt", "sign", "verify"}
 	case "ECDSA", "Ed25519", "ML-DSA":
 		primitive = "signature"
+		funcs = []string{"sign", "verify"}
 	case "ECDH", "DH":
 		primitive = "key-agree"
+		funcs = []string{"keygen"}
 	case "ML-KEM":
 		primitive = "kem"
+		funcs = []string{"encapsulate", "decapsulate"}
 	}
 
-	ap := &AlgorithmProperties{Primitive: primitive}
+	ap := &AlgorithmProperties{
+		Primitive:       primitive,
+		CryptoFunctions: funcs,
+	}
 	if keySize != nil {
 		ap.ParameterSetIdentifier = strconv.Itoa(*keySize)
 	}
@@ -438,7 +450,7 @@ func loadFindingsOptional(path string) ([]Finding, error) {
 	return out, nil
 }
 
-func parseArgs(args []string) (astPath, tlsPath, binaryPath, outPath string, err error) {
+func parseArgs(args []string) (astPath, tlsPath, binaryPath, scoredPath, outPath string, err error) {
 	outPath = "cbom.json"
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -451,7 +463,7 @@ func parseArgs(args []string) (astPath, tlsPath, binaryPath, outPath string, err
 		}
 		switch {
 		case arg == "-h" || arg == "--help":
-			return "", "", "", "", fmt.Errorf("usage: cbom-export [--ast ast_findings.json] [--tls tls_findings.json] [--binary binary_findings.json] [-o cbom.json]")
+			return "", "", "", "", "", fmt.Errorf("usage: cbom-export [--ast ast_findings.json] [--tls tls_findings.json] [--binary binary_findings.json] [--scored scored.json] [-o cbom.json]")
 		case arg == "--ast" || arg == "-ast":
 			astPath, err = next()
 		case strings.HasPrefix(arg, "--ast="):
@@ -464,6 +476,10 @@ func parseArgs(args []string) (astPath, tlsPath, binaryPath, outPath string, err
 			binaryPath, err = next()
 		case strings.HasPrefix(arg, "--binary="):
 			binaryPath = strings.TrimPrefix(arg, "--binary=")
+		case arg == "--scored" || arg == "-scored":
+			scoredPath, err = next()
+		case strings.HasPrefix(arg, "--scored="):
+			scoredPath = strings.TrimPrefix(arg, "--scored=")
 		case arg == "-o" || arg == "--output" || arg == "-output":
 			outPath, err = next()
 		case strings.HasPrefix(arg, "-o="):
@@ -471,25 +487,30 @@ func parseArgs(args []string) (astPath, tlsPath, binaryPath, outPath string, err
 		case strings.HasPrefix(arg, "--output="):
 			outPath = strings.TrimPrefix(arg, "--output=")
 		default:
-			return "", "", "", "", fmt.Errorf("unknown argument %q", arg)
+			return "", "", "", "", "", fmt.Errorf("unknown argument %q", arg)
 		}
 		if err != nil {
-			return "", "", "", "", err
+			return "", "", "", "", "", err
 		}
 	}
-	if astPath == "" && tlsPath == "" && binaryPath == "" {
-		return "", "", "", "", fmt.Errorf("provide at least one of --ast, --tls, or --binary")
+	if astPath == "" && tlsPath == "" && binaryPath == "" && scoredPath == "" {
+		return "", "", "", "", "", fmt.Errorf("provide at least one of --ast, --tls, --binary, or --scored")
 	}
-	return astPath, tlsPath, binaryPath, outPath, nil
+	return astPath, tlsPath, binaryPath, scoredPath, outPath, nil
 }
 
 func main() {
-	astPath, tlsPath, binaryPath, outPath, err := parseArgs(os.Args[1:])
+	astPath, tlsPath, binaryPath, scoredPath, outPath, err := parseArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
 
+	scoredFindings, err := loadFindingsOptional(scoredPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
 	astFindings, err := loadFindingsOptional(astPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -506,7 +527,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	merged, dupes := MergeFindings(astFindings, tlsFindings, binFindings)
+	merged, dupes := MergeFindings(scoredFindings, astFindings, tlsFindings, binFindings)
 	cbom, err := BuildCBOM(merged, time.Now())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
