@@ -45,7 +45,11 @@ fn normalize_location(path: &Path, line: usize) -> String {
 }
 
 /// Map a resolved dotted symbol path to `(algorithm, key_size, confidence)`.
-fn classify_crypto_symbol(full: &str, args: Option<Node>, source: &[u8]) -> Option<(&'static str, Option<u32>, &'static str)> {
+fn classify_crypto_symbol(
+    full: &str,
+    args: Option<Node>,
+    source: &[u8],
+) -> Option<(&'static str, Option<u32>, &'static str)> {
     // Normalize PyCryptodome namespace aliases (`Cryptodome.*` -> `Crypto.*`).
     let normalized = full
         .strip_prefix("Cryptodome.")
@@ -258,7 +262,10 @@ fn resolve_expr(node: Node, source: &[u8], imports: &ImportState) -> Option<Stri
         }
         "attribute" => {
             let obj = node.child_by_field_name("object")?;
-            let attr = node.child_by_field_name("attribute")?.utf8_text(source).ok()?;
+            let attr = node
+                .child_by_field_name("attribute")?
+                .utf8_text(source)
+                .ok()?;
             let resolved_obj = resolve_expr(obj, source, imports)?;
             Some(format!("{}.{}", resolved_obj, attr))
         }
@@ -320,9 +327,10 @@ fn collect_imports(node: Node, source: &[u8], imports: &mut ImportState) {
                         _ => (None, None),
                     };
                     if let (Some(orig_name), Some(local_name)) = (orig, local) {
-                        imports
-                            .symbol_aliases
-                            .insert(local_name.to_string(), format!("{}.{}", mod_name, orig_name));
+                        imports.symbol_aliases.insert(
+                            local_name.to_string(),
+                            format!("{}.{}", mod_name, orig_name),
+                        );
                     }
                 }
             }
@@ -394,7 +402,10 @@ fn collect_findings(
             .parent()
             .map(|p| p.kind() == "call" && p.child_by_field_name("function") == Some(node))
             .unwrap_or(false);
-        let is_attr_base = node.parent().map(|p| p.kind() == "attribute").unwrap_or(false);
+        let is_attr_base = node
+            .parent()
+            .map(|p| p.kind() == "attribute")
+            .unwrap_or(false);
         if !is_call_callee && !is_attr_base {
             if let Some(resolved) = resolve_expr(node, source, imports) {
                 if resolved.starts_with("ssl.") {
@@ -783,10 +794,7 @@ ctx.minimum_version = ssl.TLSVersion.TLSv1_1
             Some("sample.py:5")
         );
         assert!(obj.get("service").unwrap().is_null());
-        assert_eq!(
-            obj.get("confidence").and_then(|x| x.as_str()),
-            Some("high")
-        );
+        assert_eq!(obj.get("confidence").and_then(|x| x.as_str()), Some("high"));
     }
 
     #[test]
