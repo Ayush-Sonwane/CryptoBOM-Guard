@@ -30,11 +30,11 @@ const (
 	AlgDH       = "DH"
 	AlgMLKEM    = "ML-KEM"
 
-	AlgSSLv3  = "SSLv3"
-	AlgTLS10  = "TLSv1.0"
-	AlgTLS11  = "TLSv1.1"
-	AlgTLS12  = "TLSv1.2"
-	AlgTLS13  = "TLSv1.3"
+	AlgSSLv3 = "SSLv3"
+	AlgTLS10 = "TLSv1.0"
+	AlgTLS11 = "TLSv1.1"
+	AlgTLS12 = "TLSv1.2"
+	AlgTLS13 = "TLSv1.3"
 )
 
 func intPtr(v int) *int {

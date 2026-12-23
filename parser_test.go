@@ -676,13 +676,13 @@ func TestServerHelloTLS13HybridMLKEM(t *testing.T) {
 
 func TestTLS12FullHandshakeChunkedAndSplitCert(t *testing.T) {
 	cases := []struct {
-		name      string
-		keyType   string
-		bits      int
-		suite     uint16
-		wantAlg   string
-		wantBits  int
-		wantHash  string
+		name     string
+		keyType  string
+		bits     int
+		suite    uint16
+		wantAlg  string
+		wantBits int
+		wantHash string
 	}{
 		{"RSA-2048", "rsa", 2048, 0xC02F, AlgRSA, 2048, AlgSHA256},
 		{"RSA-1024", "rsa", 1024, 0xC02F, AlgRSA, 1024, AlgSHA256},
