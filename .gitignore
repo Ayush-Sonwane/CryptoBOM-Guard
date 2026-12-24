@@ -2,3 +2,4 @@ ast-scanner/target/
 target/
 .env
 *.log
+ast-scanner/ast_findings.json
