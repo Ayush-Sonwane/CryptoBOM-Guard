@@ -154,9 +154,3 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of the above on every push/PR to `TLS-Sniffer` and `main`, including live `scripts/test.sh` and `cyclonedx-cli` v1.6 schema validation.
-## Frozen 6-field finding schema
-
-Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):
-
-```json
