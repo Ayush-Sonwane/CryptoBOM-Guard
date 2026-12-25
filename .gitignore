@@ -3,3 +3,14 @@ target/
 .env
 *.log
 ast-scanner/ast_findings.json
+node_modules/
+**/node_modules/
+__pycache__/
+*.py[cod]
+.env
+**/.env
+__pycache__/
+*.py[cod]
+node_modules/
+.env
+**/.env

@@ -1,0 +1,39 @@
+{
+  "scans": [
+    {
+      "id": "SCAN-AST-A105C437",
+      "scanner_id": "ast",
+      "scanner_name": "Member 1 AST Scanner",
+      "target": "C:\\Users\\skuma\\.gemini\\antigravity\\scratch\\Test-bed-and-dashboard-skeleton\\testbed",
+      "status": "unavailable",
+      "started_at": "2026-12-24T16:11:13.535100+00:00",
+      "finished_at": "2026-12-24T16:11:13.539014+00:00",
+      "duration_ms": 3,
+      "findings_count": 0,
+      "command": [],
+      "stdout": "",
+      "stderr": "",
+      "error": "Member 1 ast-scanner executable is not installed or configured. Set CRYPTOBOM_AST_BIN to the compiled binary path or import ast_findings.json.",
+      "metadata": {}
+    },
+    {
+      "id": "SCAN-BINARY-19D6BEED",
+      "scanner_id": "binary",
+      "scanner_name": "Member 2 Binary Scanner",
+      "target": "testbed/binary/crypto_demo",
+      "status": "failed",
+      "started_at": "2026-12-24T16:11:05.034564+00:00",
+      "finished_at": "2026-12-24T16:11:05.037100+00:00",
+      "duration_ms": 2,
+      "findings_count": 0,
+      "command": [],
+      "stdout": "",
+      "stderr": "",
+      "error": "Binary target file does not exist: C:\\Users\\skuma\\.gemini\\antigravity\\scratch\\Test-bed-and-dashboard-skeleton\\testbed\\binary\\crypto_demo. Compile testbed/binary/crypto_demo.c on Linux/WSL2 first.",
+      "metadata": {}
+    }
+  ],
+  "findings": [],
+  "imports": [],
+  "updated_at": "2026-12-24T16:11:13.539290+00:00"
+}
