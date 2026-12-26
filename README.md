@@ -39,8 +39,24 @@ sudo ./tls-sniffer -i lo -port 4433 -o tls_findings.json
 
 ## Frozen 6-field finding schema
 
-Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):
 
+Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):
+## Frozen 6-field finding schema
+
+
+Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):## Frozen 6-field finding schema
+
+
+Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):## Frozen 6-field finding schema
+
+
+Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):## Frozen 6-field finding schema
+
+
+Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):## Frozen 6-field finding schema
+
+
+Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):
 ```json
 [
   {
