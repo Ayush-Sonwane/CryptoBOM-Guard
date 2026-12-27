@@ -47,15 +47,6 @@ Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`,
 Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):## Frozen 6-field finding schema
 
 
-Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):## Frozen 6-field finding schema
-
-
-Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):## Frozen 6-field finding schema
-
-
-Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):## Frozen 6-field finding schema
-
-
 Every scanner emits **only** these 6 fields (`id` is added during merge; `risk`, `reason`, `replacement` are added by `risk-engine`):
 ```json
 [
