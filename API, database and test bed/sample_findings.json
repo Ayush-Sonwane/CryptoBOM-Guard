@@ -1,0 +1,8 @@
+[
+  {"label":"FINDING","asset":"payment-auth-service","owner":"payments-team","source_type":"code","evidence_location":"testbed/code/vulnerable_sample.py:6","algorithm":"MD5","data_sensitivity":"high","retention_days":730,"confidence":0.99,"fix_status":"open"},
+  {"label":"CLEAN_CONTROL","asset":"username-normalizer","owner":"platform-team","source_type":"code","evidence_location":"testbed/code/clean_control.py","algorithm":"AES-256","key_size":256,"data_sensitivity":"low","retention_days":30,"confidence":0.95,"fix_status":"not-applicable"},
+  {"label":"FINDING","asset":"lab-tls-server","owner":"network-team","source_type":"tls","evidence_location":"testbed/tls/labeled_tls_finding.json","algorithm":"3DES","data_sensitivity":"high","retention_days":730,"confidence":0.90,"fix_status":"open"},
+  {"label":"CLEAN_CONTROL","asset":"lab-clean-tls-server","owner":"network-team","source_type":"tls","evidence_location":"testbed/tls/clean_tls_control.json","algorithm":"AES-256","key_size":256,"data_sensitivity":"low","retention_days":30,"confidence":0.95,"fix_status":"not-applicable"},
+  {"label":"FINDING","asset":"legacy-binary-demo","owner":"binary-team","source_type":"binary","evidence_location":"scanner-output:ELF/.rodata:0x1200","algorithm":"MD5","data_sensitivity":"medium","retention_days":400,"confidence":0.88,"fix_status":"open"},
+  {"label":"CLEAN_CONTROL","asset":"clean-binary-demo","owner":"binary-team","source_type":"binary","evidence_location":"scanner-output:clean-control","algorithm":"AES-256","key_size":256,"data_sensitivity":"low","retention_days":30,"confidence":0.90,"fix_status":"not-applicable"}
+]

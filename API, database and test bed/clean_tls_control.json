@@ -1,0 +1,12 @@
+{
+  "sample_id": "TLS-CLEAN-01",
+  "label": "CLEAN_CONTROL",
+  "source_type": "tls",
+  "asset": "lab-clean-tls-server",
+  "evidence_location": "clean-control-handshake.json",
+  "algorithm": "AES-256",
+  "key_size": 256,
+  "data_sensitivity": "low",
+  "retention_days": 30,
+  "expected": "LOW risk"
+}

@@ -1,0 +1,12 @@
+{
+  "sample_id": "TLS-LABEL-01",
+  "label": "FINDING",
+  "source_type": "tls",
+  "asset": "lab-tls-server",
+  "evidence_location": "captured-lab-handshake.json",
+  "algorithm": "3DES",
+  "key_size": null,
+  "data_sensitivity": "high",
+  "retention_days": 730,
+  "expected": "HIGH or CRITICAL risk"
+}
