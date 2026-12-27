@@ -1,0 +1,4 @@
+[
+  "test_scoring.py::test_unknown_values_are_handled_conservatively",
+  "test_scoring.py::test_weak_algorithm_high_sensitivity_long_retention_is_high_risk"
+]
