@@ -16,9 +16,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
 
+      - name: Checkout exact PR head SHA
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --prune --depth=1 origin "${{ github.event.pull_request.head.sha }}"
+          git checkout --detach "${{ github.event.pull_request.head.sha }}"
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
