@@ -160,4 +160,46 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+```bash
+# Go checks (includes offline synthetic pcap test and race detector)
+gofmt -l .
+go vet ./...
+go test -race -v ./...
+bash ./scripts/risk_test.sh
+bash ./scripts/test.sh          # live loopback capture (requires sudo + openssl)
+
+# Rust checks
+cd ast-scanner
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+```bash
+# Go checks (includes offline synthetic pcap test and race detector)
+gofmt -l .
+go vet ./...
+go test -race -v ./...
+bash ./scripts/risk_test.sh
+bash ./scripts/test.sh          # live loopback capture (requires sudo + openssl)
+
+# Rust checks
+cd ast-scanner
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+```bash
+# Go checks (includes offline synthetic pcap test and race detector)
+gofmt -l .
+go vet ./...
+go test -race -v ./...
+bash ./scripts/risk_test.sh
+bash ./scripts/test.sh          # live loopback capture (requires sudo + openssl)
+
+# Rust checks
+cd ast-scanner
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
 
