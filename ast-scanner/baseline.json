@@ -1,0 +1,86 @@
+[
+  {
+    "file": "/tmp/demo_testbed/auth/crypto_svc.py",
+    "service": "auth",
+    "language": "python",
+    "line": 6,
+    "category": "hash",
+    "algorithm": "MD5",
+    "mode": null,
+    "padding": null,
+    "key_size": null,
+    "indicator": "h.md5(...)"
+  },
+  {
+    "file": "/tmp/demo_testbed/auth/crypto_svc.py",
+    "service": "auth",
+    "language": "python",
+    "line": 7,
+    "category": "cipher",
+    "algorithm": "AES",
+    "mode": null,
+    "padding": null,
+    "key_size": null,
+    "indicator": "algorithms.AES(...)"
+  },
+  {
+    "file": "/tmp/demo_testbed/auth/crypto_svc.py",
+    "service": "auth",
+    "language": "python",
+    "line": 8,
+    "category": "asymmetric",
+    "algorithm": "RSA",
+    "mode": null,
+    "padding": null,
+    "key_size": 1024,
+    "indicator": "generate_private_key(...)"
+  },
+  {
+    "file": "/tmp/demo_testbed/billing/Signer.java",
+    "service": "billing",
+    "language": "java",
+    "line": 5,
+    "category": "hash",
+    "algorithm": "MD5",
+    "mode": null,
+    "padding": null,
+    "key_size": null,
+    "indicator": "MessageDigest.getInstance(\"MD5\")"
+  },
+  {
+    "file": "/tmp/demo_testbed/billing/Signer.java",
+    "service": "billing",
+    "language": "java",
+    "line": 6,
+    "category": "jca",
+    "algorithm": "RSA",
+    "mode": null,
+    "padding": null,
+    "key_size": null,
+    "indicator": "KeyPairGenerator.getInstance(\"RSA\")"
+  },
+  {
+    "file": "/tmp/demo_testbed/billing/Signer.java",
+    "service": "billing",
+    "language": "java",
+    "line": 7,
+    "category": "key_size",
+    "algorithm": "RSA",
+    "mode": null,
+    "padding": null,
+    "key_size": 1024,
+    "indicator": "kpg.initialize(1024)"
+  },
+  {
+    "file": "/tmp/demo_testbed/billing/Signer.java",
+    "service": "billing",
+    "language": "java",
+    "line": 8,
+    "category": "jca",
+    "algorithm": "SHA1withRSA",
+    "mode": null,
+    "padding": null,
+    "key_size": null,
+    "indicator": "Signature.getInstance(\"SHA1withRSA\")"
+  }
+]
