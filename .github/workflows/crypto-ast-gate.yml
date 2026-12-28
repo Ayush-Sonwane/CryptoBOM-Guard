@@ -14,10 +14,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
+    uses: actions/checkout@v4
+    with:
+      ref: ${{ github.head_ref }}
+      persist-credentials: false
+      fetch-depth: 0
 
       - name: Checkout exact PR head SHA
         if: github.event_name == 'pull_request'
