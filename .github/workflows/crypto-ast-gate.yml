@@ -14,11 +14,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-    uses: actions/checkout@v4
-    with:
-      ref: ${{ github.head_ref }}
-      persist-credentials: false
-      fetch-depth: 0
+        run: |
+          rm -rf .git
+          git init
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN:-}@github.com/${GITHUB_REPOSITORY}.git"
+          TARGET_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          git fetch --no-tags --prune --depth=1 origin "${TARGET_SHA}"
+          git checkout --detach "${TARGET_SHA}"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Checkout exact PR head SHA
         if: github.event_name == 'pull_request'
