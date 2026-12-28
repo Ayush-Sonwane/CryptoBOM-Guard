@@ -14,16 +14,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        run: |
-          rm -rf .git
-          git init
-          git remote add origin "https://x-access-token:${GITHUB_TOKEN:-}@github.com/${GITHUB_REPOSITORY}.git"
-          TARGET_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
-          git fetch --no-tags --prune --depth=1 origin "${TARGET_SHA}"
-          git checkout --detach "${TARGET_SHA}"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    run: |
+      set -euo pipefail
+      rm -rf .git
+      git init -b main
+      if [ -n "${GITHUB_TOKEN:-}" ]; then
+        git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+      else
+        git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+      fi
+      REF_NAME="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-Member-1}}"
+      git fetch --no-tags --prune --depth=1 origin "+refs/heads/${REF_NAME}:refs/remotes/origin/${REF_NAME}"
+      git checkout --detach "origin/${REF_NAME}"
+      if [ -n "${GITHUB_SHA:-}" ] && [ "$(git rev-parse HEAD)" != "${GITHUB_SHA}" ]; then
+        git fetch --no-tags --prune origin "${GITHUB_SHA}" || true
+        git checkout --detach "${GITHUB_SHA}" || true
+      fi
       - name: Checkout exact PR head SHA
         if: github.event_name == 'pull_request'
         run: |
