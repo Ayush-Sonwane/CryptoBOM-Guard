@@ -1,0 +1,1497 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:73887fac-86bc-468a-9888-3f29b4c1aecd",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-29T04:31:47Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "CryptoBOM-Guard",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "cryptobom:run-id",
+        "value": "RUN-001"
+      },
+      {
+        "name": "cryptobom:schema-version",
+        "value": "1.6"
+      },
+      {
+        "name": "cryptobom:synthetic-data",
+        "value": "true"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "application",
+      "bom-ref": "asset-app-cryptobom-demo",
+      "name": "CryptoBOM Demo Platform",
+      "version": "1.0.0",
+      "description": "Synthetic demo application owning core services",
+      "properties": [
+        {
+          "name": "cryptobom:asset-id",
+          "value": "app-cryptobom-demo"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "platform-security"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:tier0",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "asset-svc-utils",
+      "name": "utils-service",
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-utils"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "low"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "core-platform"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-aes-128-64a8d38ee8b9",
+      "name": "AES-128-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "128",
+          "mode": "gcm",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt",
+            "tag"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "C:\\app\\payments\\cipher.py",
+            "line": 27
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-payment"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "payment-service"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "symmetric"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "critical"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-001"
+        },
+        {
+          "name": "cryptobom:mode",
+          "value": "gcm"
+        },
+        {
+          "name": "cryptobom:original-algorithm",
+          "value": "AES-128-GCM"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "AST-003"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "payments-team"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "in-progress"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "payment-service"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "ast"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        },
+        {
+          "name": "cryptobom:tier0",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-sha-1-a9848e7f881b",
+      "name": "SHA-1",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "cryptoFunctions": [
+            "digest"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "auth/login.py",
+            "line": 10
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-auth"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "auth-service"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "hash"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "critical"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-002"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "AST-001,AST-001-SCORED"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "identity-team"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:reason",
+          "value": "MD5 and SHA-1 are unsafe for password hashing because they allow fast brute-force attacks"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "open"
+        },
+        {
+          "name": "cryptobom:replacement",
+          "value": "Use Argon2id or bcrypt for password hashing instead of SHA-256"
+        },
+        {
+          "name": "cryptobom:risk",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "auth-service"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "ast"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        },
+        {
+          "name": "cryptobom:tier0",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-sha-256-749d965ca338",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "cryptoFunctions": [
+            "digest"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "reports/digest.py",
+            "line": 18
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-utils"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "utils-service"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "hash"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "low"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-003"
+        },
+        {
+          "name": "cryptobom:original-algorithm",
+          "value": "sha256"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "AST-004"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "core-platform"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "not-applicable"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "reporting-service"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "ast"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-md5-69535240e95b",
+      "name": "MD5",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "cryptoFunctions": [
+            "digest"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "utils/checksum.py",
+            "line": 42
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-utils"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "utils-service"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "hash"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "low"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-004"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "AST-002,AST-002-SCORED"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "core-platform"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:reason",
+          "value": "MD5 and SHA-1 are vulnerable to practical collision attacks"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "open"
+        },
+        {
+          "name": "cryptobom:replacement",
+          "value": "Use SHA-256 or SHA-3"
+        },
+        {
+          "name": "cryptobom:risk",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "utils-service"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "ast"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-3des-168-351449916137",
+      "name": "3DES-168",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "168",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "docker://sha256:abcdef1234567890/usr/lib/liblegacy.so",
+            "additionalContext": "synthetic container layer binary fixture"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:category",
+          "value": "symmetric"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "medium"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-005"
+        },
+        {
+          "name": "cryptobom:original-algorithm",
+          "value": "TripleDES"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "BIN-003"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "unmapped"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "unmapped"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "open"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "unmapped-worker"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "binary"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-des-56-444a01ccc17e",
+      "name": "DES-56",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "56",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "testbed/legacy/crypt_tool"
+          },
+          {
+            "location": "testbed/legacy/crypt_tool",
+            "offset": 4608,
+            "symbol": "DES_ecb_encrypt",
+            "additionalContext": "synthetic binary ELF symbol fixture"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-legacy"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "legacy-service"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "symmetric"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "medium"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-006"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "BIN-001,BIN-001-SCORED"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "legacy-ops"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:reason",
+          "value": "DES uses only a 56-bit key and can be brute-forced trivially"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "open"
+        },
+        {
+          "name": "cryptobom:replacement",
+          "value": "Use AES-256-GCM"
+        },
+        {
+          "name": "cryptobom:risk",
+          "value": "critical"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "legacy-service"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "binary"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-rsa-1024-add5752da819",
+      "name": "RSA-1024",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "parameterSetIdentifier": "1024",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt",
+            "sign",
+            "verify"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "testbed/payment/signer"
+          },
+          {
+            "location": "testbed/payment/signer",
+            "offset": 8192,
+            "symbol": "RSA_generate_key_ex",
+            "additionalContext": "synthetic binary ELF symbol fixture"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-payment"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "payment-service"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "asymmetric-signature"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "critical"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-007"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "BIN-002,BIN-002-SCORED"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "payments-team"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:reason",
+          "value": "RSA key size is smaller than 2048 bits"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "open"
+        },
+        {
+          "name": "cryptobom:replacement",
+          "value": "Upgrade to RSA-3072 immediately, then migrate to ML-KEM / ML-DSA"
+        },
+        {
+          "name": "cryptobom:risk",
+          "value": "critical"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "payment-service"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "binary"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        },
+        {
+          "name": "cryptobom:tier0",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-aes-256-d4677e148b49",
+      "name": "AES-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "parameterSetIdentifier": "256",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "127.0.0.1:4433"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-api"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "api.local"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "symmetric"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-008"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "TLS-002,TLS-002-SCORED"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "network-team"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:reason",
+          "value": "AES-256 is a strong quantum-resistant symmetric cipher"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "not-applicable"
+        },
+        {
+          "name": "cryptobom:replacement",
+          "value": "No change required"
+        },
+        {
+          "name": "cryptobom:risk",
+          "value": "safe"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "api.local"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "tls"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-ecdh-256-f1414489de98",
+      "name": "ECDH-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "parameterSetIdentifier": "256",
+          "cryptoFunctions": [
+            "keygen"
+          ]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "127.0.0.1:4433"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-api"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "api.local"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "key-exchange"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-009"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "TLS-004"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "network-team"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "planned"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "pqc.local"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "tls"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-tlsv1-3-ddddf3b666a9",
+      "name": "TLSv1.3",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "127.0.0.1:4433"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-api"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "api.local"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "protocol"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-010"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "TLS-001"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "network-team"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "not-applicable"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "api.local"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "tls"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-x25519-256-fb85bee81fe5",
+      "name": "X25519-256",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=api.local",
+          "issuerName": "CN=CryptoBOM Synthetic CA",
+          "notValidBefore": "2026-01-01T00:00:00Z",
+          "notValidAfter": "2027-01-01T00:00:00Z",
+          "certificateFormat": "X.509",
+          "certificateExtension": "pem"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "127.0.0.1:4433"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-api"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "api.local"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "key-exchange"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-011"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "TLS-005"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "network-team"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "not-applicable"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "api.local"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "tls"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto-tlsv1-0-5ae8fb077621",
+      "name": "TLSv1.0",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.0"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "[2001:db8::1]:4434"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-legacy"
+        },
+        {
+          "name": "cryptobom:asset-name",
+          "value": "legacy-service"
+        },
+        {
+          "name": "cryptobom:category",
+          "value": "protocol"
+        },
+        {
+          "name": "cryptobom:confidence",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "medium"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:finding-id",
+          "value": "F-012"
+        },
+        {
+          "name": "cryptobom:original-finding-ids",
+          "value": "TLS-003,TLS-003-SCORED"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "legacy-ops"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:reason",
+          "value": "TLSv1.0 and TLSv1.1 are deprecated and vulnerable to known protocol attacks"
+        },
+        {
+          "name": "cryptobom:remediation-status",
+          "value": "open"
+        },
+        {
+          "name": "cryptobom:replacement",
+          "value": "Upgrade to TLS 1.3"
+        },
+        {
+          "name": "cryptobom:risk",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:run-id",
+          "value": "RUN-001"
+        },
+        {
+          "name": "cryptobom:service",
+          "value": "legacy.local"
+        },
+        {
+          "name": "cryptobom:source",
+          "value": "tls"
+        },
+        {
+          "name": "cryptobom:synthetic-data",
+          "value": "true"
+        }
+      ]
+    }
+  ],
+  "services": [
+    {
+      "bom-ref": "asset-svc-api",
+      "name": "api.local",
+      "endpoints": [
+        "tls://127.0.0.1:4433"
+      ],
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-api"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "high"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "network-team"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        }
+      ]
+    },
+    {
+      "bom-ref": "asset-svc-auth",
+      "name": "auth-service",
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-auth"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "critical"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "identity-team"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:tier0",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "bom-ref": "asset-svc-legacy",
+      "name": "legacy-service",
+      "endpoints": [
+        "tls://[2001:db8::1]:4434"
+      ],
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-legacy"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "medium"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "legacy-ops"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        }
+      ]
+    },
+    {
+      "bom-ref": "asset-svc-payment",
+      "name": "payment-service",
+      "properties": [
+        {
+          "name": "cryptobom:application",
+          "value": "CryptoBOM Demo Platform"
+        },
+        {
+          "name": "cryptobom:asset-id",
+          "value": "svc-payment"
+        },
+        {
+          "name": "cryptobom:criticality",
+          "value": "critical"
+        },
+        {
+          "name": "cryptobom:environment",
+          "value": "staging"
+        },
+        {
+          "name": "cryptobom:owner",
+          "value": "payments-team"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        },
+        {
+          "name": "cryptobom:tier0",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "bom-ref": "svc-reporting-service",
+      "name": "reporting-service",
+      "properties": [
+        {
+          "name": "cryptobom:owner",
+          "value": "core-platform"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        }
+      ]
+    },
+    {
+      "bom-ref": "svc-unmapped-worker",
+      "name": "unmapped-worker",
+      "properties": [
+        {
+          "name": "cryptobom:owner",
+          "value": "unmapped"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "unmapped"
+        }
+      ]
+    },
+    {
+      "bom-ref": "svc-utils-service",
+      "name": "utils-service",
+      "properties": [
+        {
+          "name": "cryptobom:owner",
+          "value": "core-platform"
+        },
+        {
+          "name": "cryptobom:ownership-status",
+          "value": "mapped"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "asset-app-cryptobom-demo",
+      "dependsOn": [
+        "asset-svc-api",
+        "asset-svc-auth",
+        "asset-svc-payment"
+      ]
+    },
+    {
+      "ref": "asset-svc-api",
+      "dependsOn": [
+        "crypto-aes-256-d4677e148b49",
+        "crypto-ecdh-256-f1414489de98",
+        "crypto-tlsv1-3-ddddf3b666a9",
+        "crypto-x25519-256-fb85bee81fe5"
+      ]
+    },
+    {
+      "ref": "asset-svc-auth",
+      "dependsOn": [
+        "asset-svc-utils",
+        "crypto-sha-1-a9848e7f881b"
+      ]
+    },
+    {
+      "ref": "asset-svc-legacy",
+      "dependsOn": [
+        "crypto-des-56-444a01ccc17e",
+        "crypto-tlsv1-0-5ae8fb077621"
+      ]
+    },
+    {
+      "ref": "asset-svc-payment",
+      "dependsOn": [
+        "asset-svc-legacy",
+        "crypto-aes-128-64a8d38ee8b9",
+        "crypto-rsa-1024-add5752da819"
+      ]
+    },
+    {
+      "ref": "asset-svc-utils",
+      "dependsOn": [
+        "svc-reporting-service",
+        "svc-utils-service"
+      ]
+    },
+    {
+      "ref": "svc-reporting-service",
+      "dependsOn": [
+        "crypto-sha-256-749d965ca338"
+      ]
+    },
+    {
+      "ref": "svc-unmapped-worker",
+      "dependsOn": [
+        "crypto-3des-168-351449916137"
+      ]
+    },
+    {
+      "ref": "svc-utils-service",
+      "dependsOn": [
+        "crypto-md5-69535240e95b"
+      ]
+    }
+  ]
+}

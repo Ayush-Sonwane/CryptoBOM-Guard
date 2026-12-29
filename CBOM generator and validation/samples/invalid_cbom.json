@@ -1,0 +1,34 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "not-a-valid-uuid",
+  "version": 0,
+  "metadata": {
+    "timestamp": "invalid-timestamp"
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "dup-ref-1",
+      "name": "INVALID-ALG",
+      "cryptoProperties": {
+        "assetType": "invalid-asset-type",
+        "algorithmProperties": {
+          "primitive": "nonexistent-primitive"
+        }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "dup-ref-1",
+      "name": "DUP-COMPONENT"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "dup-ref-1",
+      "dependsOn": ["dup-ref-1", "missing-target-ref"]
+    }
+  ]
+}

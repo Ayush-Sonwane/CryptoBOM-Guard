@@ -1,0 +1,101 @@
+[
+  {
+    "id": "F-001",
+    "source": "ast",
+    "algorithm": "SHA-1",
+    "key_size": null,
+    "location": "auth/login.py:10",
+    "service": "auth",
+    "confidence": "high"
+  },
+  {
+    "id": "F-002",
+    "source": "ast",
+    "algorithm": "MD5",
+    "key_size": null,
+    "location": "utils/checksum.py:42",
+    "service": "utils",
+    "confidence": "high"
+  },
+  {
+    "id": "F-003",
+    "source": "binary",
+    "algorithm": "DES",
+    "key_size": 56,
+    "location": "testbed/legacy/crypt_tool",
+    "service": "legacy",
+    "confidence": "high"
+  },
+  {
+    "id": "F-004",
+    "source": "binary",
+    "algorithm": "RSA",
+    "key_size": 1024,
+    "location": "testbed/payment/signer",
+    "service": "payment",
+    "confidence": "high"
+  },
+  {
+    "id": "F-005",
+    "source": "tls",
+    "algorithm": "TLSv1.0",
+    "key_size": null,
+    "location": "127.0.0.1:4434",
+    "service": "legacy.local",
+    "confidence": "high"
+  },
+  {
+    "id": "F-006",
+    "source": "tls",
+    "algorithm": "ECDH",
+    "key_size": 256,
+    "location": "127.0.0.1:4433",
+    "service": "api.local",
+    "confidence": "high"
+  },
+  {
+    "id": "F-007",
+    "source": "tls",
+    "algorithm": "AES",
+    "key_size": 128,
+    "location": "127.0.0.1:4433",
+    "service": "api.local",
+    "confidence": "high"
+  },
+  {
+    "id": "F-008",
+    "source": "tls",
+    "algorithm": "AES",
+    "key_size": 256,
+    "location": "127.0.0.1:4433",
+    "service": "api.local",
+    "confidence": "high"
+  },
+  {
+    "id": "F-009",
+    "source": "tls",
+    "algorithm": "ML-KEM",
+    "key_size": null,
+    "location": "127.0.0.1:4433",
+    "service": "pqc.local",
+    "confidence": "high"
+  },
+  {
+    "id": "F-010",
+    "source": "ast",
+    "algorithm": "SHA1",
+    "key_size": null,
+    "location": "reports/digest.py:18",
+    "service": "reports",
+    "confidence": "medium"
+  },
+  {
+    "id": "F-011",
+    "source": "tls",
+    "algorithm": "TLSv1.3",
+    "key_size": null,
+    "location": "127.0.0.1:4433",
+    "service": "api.local",
+    "confidence": "high"
+  }
+]

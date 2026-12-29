@@ -1,0 +1,45 @@
+[
+  {
+    "finding_id": "BIN-001",
+    "run_id": "RUN-001",
+    "source": "binary",
+    "algorithm": "DES",
+    "key_size": 56,
+    "location": "testbed/legacy/crypt_tool",
+    "service": "legacy-service",
+    "confidence": "high",
+    "offset": 4608,
+    "symbol": "DES_ecb_encrypt",
+    "context": "synthetic binary ELF symbol fixture",
+    "remediation_status": "open",
+    "synthetic": true
+  },
+  {
+    "finding_id": "BIN-002",
+    "run_id": "RUN-001",
+    "source": "binary",
+    "algorithm": "RSA",
+    "key_size": 1024,
+    "location": "testbed/payment/signer",
+    "service": "payment-service",
+    "confidence": "high",
+    "offset": 8192,
+    "symbol": "RSA_generate_key_ex",
+    "context": "synthetic binary ELF symbol fixture",
+    "remediation_status": "open",
+    "synthetic": true
+  },
+  {
+    "finding_id": "BIN-003",
+    "run_id": "RUN-001",
+    "source": "binary",
+    "algorithm": "TripleDES",
+    "key_size": 168,
+    "location": "docker://sha256:abcdef1234567890/usr/lib/liblegacy.so",
+    "service": "unmapped-worker",
+    "confidence": "medium",
+    "context": "synthetic container layer binary fixture",
+    "remediation_status": "open",
+    "synthetic": true
+  }
+]

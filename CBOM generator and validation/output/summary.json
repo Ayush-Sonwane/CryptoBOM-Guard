@@ -1,0 +1,142 @@
+{
+  "run_id": "RUN-001",
+  "generated_at": "2026-12-29T04:31:47Z",
+  "cyclonedx_version": "1.6",
+  "cbom_path": "output/cbom.json",
+  "validation_status": "PASS",
+  "schema_status": "PASS",
+  "semantic_status": "PASS",
+  "total_input_findings": 18,
+  "duplicates_removed": 6,
+  "unique_findings": 12,
+  "unique_crypto_assets": 12,
+  "exported_components": 14,
+  "service_count": 7,
+  "dependency_count": 9,
+  "findings_by_source": {
+    "ast": 4,
+    "binary": 3,
+    "tls": 5
+  },
+  "algorithms_by_category": {
+    "asymmetric-signature": {
+      "RSA": 1
+    },
+    "hash": {
+      "MD5": 1,
+      "SHA-1": 1,
+      "SHA-256": 1
+    },
+    "key-exchange": {
+      "ECDH": 1,
+      "X25519": 1
+    },
+    "protocol": {
+      "TLSv1.0": 1,
+      "TLSv1.3": 1
+    },
+    "symmetric": {
+      "3DES": 1,
+      "AES": 2,
+      "DES": 1
+    }
+  },
+  "risk_distribution": {
+    "critical": 2,
+    "high": 3,
+    "safe": 1
+  },
+  "owner_mapping": {
+    "core-platform": 2,
+    "identity-team": 1,
+    "legacy-ops": 2,
+    "network-team": 4,
+    "payments-team": 2,
+    "unmapped": 1
+  },
+  "unmapped_asset_count": 1,
+  "tier0_asset_refs": [
+    "asset-app-cryptobom-demo",
+    "asset-svc-auth",
+    "asset-svc-payment",
+    "crypto-aes-128-64a8d38ee8b9",
+    "crypto-rsa-1024-add5752da819",
+    "crypto-sha-1-a9848e7f881b"
+  ],
+  "dependencies": [
+    {
+      "ref": "asset-app-cryptobom-demo",
+      "dependsOn": [
+        "asset-svc-api",
+        "asset-svc-auth",
+        "asset-svc-payment"
+      ]
+    },
+    {
+      "ref": "asset-svc-api",
+      "dependsOn": [
+        "crypto-aes-256-d4677e148b49",
+        "crypto-ecdh-256-f1414489de98",
+        "crypto-tlsv1-3-ddddf3b666a9",
+        "crypto-x25519-256-fb85bee81fe5"
+      ]
+    },
+    {
+      "ref": "asset-svc-auth",
+      "dependsOn": [
+        "asset-svc-utils",
+        "crypto-sha-1-a9848e7f881b"
+      ]
+    },
+    {
+      "ref": "asset-svc-legacy",
+      "dependsOn": [
+        "crypto-des-56-444a01ccc17e",
+        "crypto-tlsv1-0-5ae8fb077621"
+      ]
+    },
+    {
+      "ref": "asset-svc-payment",
+      "dependsOn": [
+        "asset-svc-legacy",
+        "crypto-aes-128-64a8d38ee8b9",
+        "crypto-rsa-1024-add5752da819"
+      ]
+    },
+    {
+      "ref": "asset-svc-utils",
+      "dependsOn": [
+        "svc-reporting-service",
+        "svc-utils-service"
+      ]
+    },
+    {
+      "ref": "svc-reporting-service",
+      "dependsOn": [
+        "crypto-sha-256-749d965ca338"
+      ]
+    },
+    {
+      "ref": "svc-unmapped-worker",
+      "dependsOn": [
+        "crypto-3des-168-351449916137"
+      ]
+    },
+    {
+      "ref": "svc-utils-service",
+      "dependsOn": [
+        "crypto-md5-69535240e95b"
+      ]
+    }
+  ],
+  "remediation_status": {
+    "in-progress": 1,
+    "not-applicable": 4,
+    "open": 6,
+    "planned": 1
+  },
+  "warning_count": 2,
+  "error_count": 0,
+  "synthetic_data_present": true,
+  "risk_engine_note": "Risk distribution reflects values supplied by Member 2 Risk Engine / input findings without recalculation."
+}

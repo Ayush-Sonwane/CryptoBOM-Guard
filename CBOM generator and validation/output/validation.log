@@ -1,0 +1,35 @@
+=== CryptoBOM-Guard CBOM Validation Log ===
+Timestamp:             2026-12-29T04:31:47Z
+Run ID:                RUN-001
+Mode:                  generate
+Target File:           output/cbom.json
+CycloneDX Version:     1.6
+Schema Checksum:       1ebcb88a2c845ecb6ff7bee7aeabdff9422cb0347f3d6875b241bd444b7e098f
+Overall Status:        PASS
+Syntax Status:         PASS
+Schema Status:         PASS
+Semantic Status:       PASS
+CycloneDX CLI Status:  SKIPPED
+CycloneDX CLI Detail:  not requested
+Duration:              21 ms
+
+--- Counts ---
+Input [ast]: 4
+Input [binary]: 3
+Input [scored]: 6
+Input [tls]: 5
+Total Input Findings:  18
+Duplicates Removed:    6
+Unique Findings:       12
+Exported Components:   14
+Cryptographic Assets:  12
+Services:              7
+Dependencies:          9
+Unmapped Assets:       1
+Merge Conflicts:       1
+Warnings:              2
+Errors:                0
+
+--- Warnings (2) ---
+[WARN][merge][METADATA_CONFLICT] $.components[crypto-sha-1-a9848e7f881b]: conflicting confidence during merge: existing="high" incoming="medium" kept="high" (selected highest confidence)
+[WARN][ownership][UNMAPPED_ASSET_OWNER] $.components[?(@.bom-ref=='crypto-3des-168-351449916137')]: finding F-005 (3DES at docker://sha256:abcdef1234567890/usr/lib/liblegacy.so) has no mapped owner; recorded as "unmapped"

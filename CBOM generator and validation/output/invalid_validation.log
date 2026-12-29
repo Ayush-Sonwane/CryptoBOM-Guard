@@ -1,0 +1,44 @@
+=== CryptoBOM-Guard CBOM Validation Log ===
+Timestamp:             2026-12-29T04:31:49Z
+Run ID:                (unspecified)
+Mode:                  validate-only
+Target File:           samples/invalid_cbom.json
+CycloneDX Version:     1.6
+Schema Checksum:       1ebcb88a2c845ecb6ff7bee7aeabdff9422cb0347f3d6875b241bd444b7e098f
+Overall Status:        FAIL
+Syntax Status:         PASS
+Schema Status:         FAIL
+Semantic Status:       FAIL
+CycloneDX CLI Status:  SKIPPED
+CycloneDX CLI Detail:  not requested
+Duration:              17 ms
+
+--- Counts ---
+Total Input Findings:  0
+Duplicates Removed:    0
+Unique Findings:       0
+Exported Components:   2
+Cryptographic Assets:  2
+Services:              0
+Dependencies:          1
+Unmapped Assets:       0
+Merge Conflicts:       0
+Warnings:              0
+Errors:                13
+
+--- Schema Validation Errors (5) ---
+[ERROR][schema][SCHEMA_VIOLATION] $.metadata.timestamp: 'invalid-timestamp' is not valid 'date-time'
+[ERROR][schema][SCHEMA_VIOLATION] $.serialNumber: does not match pattern '^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+[ERROR][schema][SCHEMA_VIOLATION] $.components.0.cryptoProperties.assetType: value must be one of "algorithm", "certificate", "protocol", "related-crypto-material"
+[ERROR][schema][SCHEMA_VIOLATION] $.components.0.cryptoProperties.algorithmProperties.primitive: value must be one of "drbg", "mac", "block-cipher", "stream-cipher", "signature", "hash", "pke", "xof", "kdf", "key-agree", "kem", "ae", "combiner", "other", "unknown"
+[ERROR][schema][SCHEMA_VIOLATION] $.version: must be >= 1 but found 0
+
+--- Semantic Validation Errors (8) ---
+[ERROR][metadata][INVALID_BOM_VERSION] $.version: version must be >= 1, got 0
+[ERROR][metadata][INVALID_SERIAL_NUMBER] $.serialNumber: serialNumber must be a valid lowercase UUID URN, got "not-a-valid-uuid"
+[ERROR][metadata][INVALID_TIMESTAMP] $.metadata.timestamp: metadata.timestamp must be RFC3339, got "invalid-timestamp"
+[ERROR][metadata][MISSING_GENERATOR_TOOL] $.metadata.tools.components: metadata.tools.components must identify the generator tool name and version
+[ERROR][semantic][DUPLICATE_BOM_REF] $.components[1].bom-ref: duplicate bom-ref "dup-ref-1" (previously defined at $.components[0].bom-ref)
+[ERROR][semantic][MISSING_CRYPTO_PROPERTIES] $.components[1].cryptoProperties: cryptographic-asset component "dup-ref-1" is missing cryptoProperties
+[ERROR][dependency][SELF_DEPENDENCY] $.dependencies[0].dependsOn[0]: component/service "dup-ref-1" depends on itself
+[ERROR][dependency][DANGLING_DEPENDENCY_TARGET] $.dependencies[0].dependsOn[1]: dependency target "missing-target-ref" referenced by "dup-ref-1" does not exist

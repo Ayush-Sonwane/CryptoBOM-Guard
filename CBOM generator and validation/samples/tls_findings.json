@@ -1,0 +1,71 @@
+[
+  {
+    "finding_id": "TLS-001",
+    "run_id": "RUN-001",
+    "source": "tls",
+    "algorithm": "TLSv1.3",
+    "key_size": null,
+    "location": "127.0.0.1:4433",
+    "service": "api.local",
+    "confidence": "high",
+    "remediation_status": "not-applicable",
+    "synthetic": true
+  },
+  {
+    "finding_id": "TLS-002",
+    "run_id": "RUN-001",
+    "source": "tls",
+    "algorithm": "AES",
+    "key_size": 256,
+    "location": "127.0.0.1:4433",
+    "service": "api.local",
+    "confidence": "high",
+    "remediation_status": "not-applicable",
+    "synthetic": true
+  },
+  {
+    "finding_id": "TLS-003",
+    "run_id": "RUN-001",
+    "source": "tls",
+    "algorithm": "TLSv1.0",
+    "key_size": null,
+    "location": "[2001:db8::1]:4434",
+    "service": "legacy.local",
+    "confidence": "high",
+    "remediation_status": "open",
+    "synthetic": true
+  },
+  {
+    "finding_id": "TLS-004",
+    "run_id": "RUN-001",
+    "source": "tls",
+    "algorithm": "ECDH",
+    "key_size": 256,
+    "location": "127.0.0.1:4433",
+    "service": "pqc.local",
+    "confidence": "high",
+    "remediation_status": "planned",
+    "synthetic": true
+  },
+  {
+    "finding_id": "TLS-005",
+    "run_id": "RUN-001",
+    "source": "tls",
+    "algorithm": "X25519",
+    "key_size": 256,
+    "location": "127.0.0.1:4433",
+    "service": "api.local",
+    "confidence": "high",
+    "asset_type": "certificate",
+    "certificate": {
+      "subject_name": "CN=api.local",
+      "issuer_name": "CN=CryptoBOM Synthetic CA",
+      "not_valid_before": "2026-01-01T00:00:00Z",
+      "not_valid_after": "2027-01-01T00:00:00Z",
+      "certificate_format": "X.509",
+      "certificate_extension": "pem"
+    },
+    "remediation_status": "not-applicable",
+    "synthetic": true
+  }
+]

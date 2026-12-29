@@ -1,0 +1,50 @@
+[
+  {
+    "finding_id": "AST-001",
+    "run_id": "RUN-001",
+    "source": "ast",
+    "algorithm": "sha1",
+    "key_size": null,
+    "location": "auth/login.py:10",
+    "service": "auth-service",
+    "confidence": "medium",
+    "remediation_status": "open",
+    "synthetic": true
+  },
+  {
+    "finding_id": "AST-002",
+    "run_id": "RUN-001",
+    "source": "ast",
+    "algorithm": "MD5",
+    "key_size": null,
+    "location": "utils/checksum.py:42",
+    "service": "utils-service",
+    "confidence": "high",
+    "remediation_status": "open",
+    "synthetic": true
+  },
+  {
+    "finding_id": "AST-003",
+    "run_id": "RUN-001",
+    "source": "ast",
+    "algorithm": "AES-128-GCM",
+    "key_size": null,
+    "location": "C:\\app\\payments\\cipher.py:27",
+    "service": "payment-service",
+    "confidence": "high",
+    "remediation_status": "in-progress",
+    "synthetic": true
+  },
+  {
+    "finding_id": "AST-004",
+    "run_id": "RUN-001",
+    "source": "ast",
+    "algorithm": "sha256",
+    "key_size": null,
+    "location": "reports/digest.py:18",
+    "service": "reporting-service",
+    "confidence": "high",
+    "remediation_status": "not-applicable",
+    "synthetic": true
+  }
+]

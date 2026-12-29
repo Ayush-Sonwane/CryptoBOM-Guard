@@ -1,0 +1,82 @@
+{
+  "run_id": "RUN-001",
+  "validation_timestamp": "2026-12-29T04:31:47Z",
+  "mode": "generate",
+  "target_file": "output/cbom.json",
+  "cyclonedx_version": "1.6",
+  "schema_version": "1.6",
+  "schema_checksum": "1ebcb88a2c845ecb6ff7bee7aeabdff9422cb0347f3d6875b241bd444b7e098f",
+  "schema_checksums": [
+    {
+      "name": "bom-1.6.schema.json",
+      "id": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+      "path": "schemas/bom-1.6.schema.json",
+      "sha256": "1ebcb88a2c845ecb6ff7bee7aeabdff9422cb0347f3d6875b241bd444b7e098f"
+    },
+    {
+      "name": "spdx.schema.json",
+      "id": "http://cyclonedx.org/schema/spdx.schema.json",
+      "path": "schemas/spdx.schema.json",
+      "sha256": "33863a360fc4d348e183d89c1ca7aa0877f481e7eb55be2d4102a30386188a10"
+    },
+    {
+      "name": "jsf-0.82.schema.json",
+      "id": "http://cyclonedx.org/schema/jsf-0.82.schema.json",
+      "path": "schemas/jsf-0.82.schema.json",
+      "sha256": "2faf5eb3651f2ae5f46091a131770d8d847bbd121139d19c85fc7051bfa58c46"
+    }
+  ],
+  "overall_status": "PASS",
+  "syntax_status": "PASS",
+  "schema_validation_status": "PASS",
+  "semantic_validation_status": "PASS",
+  "cyclonedx_cli_status": "SKIPPED",
+  "cyclonedx_cli_detail": "not requested",
+  "input_counts_by_scanner": {
+    "ast": 4,
+    "binary": 3,
+    "scored": 6,
+    "tls": 5
+  },
+  "total_input_findings": 18,
+  "duplicates_removed": 6,
+  "unique_findings": 12,
+  "exported_component_count": 14,
+  "cryptographic_asset_count": 12,
+  "service_count": 7,
+  "dependency_count": 9,
+  "unmapped_asset_count": 1,
+  "merge_conflict_count": 1,
+  "merge_conflicts": [
+    {
+      "finding_id": "crypto-sha-1-a9848e7f881b",
+      "field": "confidence",
+      "existing": "high",
+      "incoming": "medium",
+      "kept": "high",
+      "reason": "selected highest confidence"
+    }
+  ],
+  "warning_count": 2,
+  "error_count": 0,
+  "schema_errors": [],
+  "semantic_errors": [],
+  "warnings": [
+    {
+      "category": "merge",
+      "severity": "warning",
+      "code": "METADATA_CONFLICT",
+      "path": "$.components[crypto-sha-1-a9848e7f881b]",
+      "message": "conflicting confidence during merge: existing=\"high\" incoming=\"medium\" kept=\"high\" (selected highest confidence)"
+    },
+    {
+      "category": "ownership",
+      "severity": "warning",
+      "code": "UNMAPPED_ASSET_OWNER",
+      "path": "$.components[?(@.bom-ref=='crypto-3des-168-351449916137')]",
+      "message": "finding F-005 (3DES at docker://sha256:abcdef1234567890/usr/lib/liblegacy.so) has no mapped owner; recorded as \"unmapped\""
+    }
+  ],
+  "errors": [],
+  "execution_duration_ms": 21
+}

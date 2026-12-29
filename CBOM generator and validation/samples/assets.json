@@ -1,0 +1,80 @@
+{
+  "run_id": "RUN-001",
+  "metadata": "Synthetic asset inventory fixture for CryptoBOM-Guard Member 3 CBOM demonstration",
+  "assets": [
+    {
+      "asset_id": "app-cryptobom-demo",
+      "asset_name": "CryptoBOM Demo Platform",
+      "type": "application",
+      "owner": "platform-security",
+      "environment": "staging",
+      "criticality": "high",
+      "tier0": true,
+      "version": "1.0.0",
+      "description": "Synthetic demo application owning core services",
+      "dependencies": ["svc-auth", "svc-payment", "svc-api"]
+    },
+    {
+      "asset_id": "svc-auth",
+      "asset_name": "auth-service",
+      "type": "service",
+      "application": "CryptoBOM Demo Platform",
+      "service": "auth-service",
+      "owner": "identity-team",
+      "environment": "staging",
+      "criticality": "critical",
+      "tier0": true,
+      "location_prefixes": ["auth/"],
+      "dependencies": ["svc-utils"]
+    },
+    {
+      "asset_id": "svc-payment",
+      "asset_name": "payment-service",
+      "type": "service",
+      "application": "CryptoBOM Demo Platform",
+      "service": "payment-service",
+      "owner": "payments-team",
+      "environment": "staging",
+      "criticality": "critical",
+      "tier0": true,
+      "location_prefixes": ["C:/app/payments/", "testbed/payment/"],
+      "dependencies": ["svc-legacy"]
+    },
+    {
+      "asset_id": "svc-api",
+      "asset_name": "api.local",
+      "type": "service",
+      "application": "CryptoBOM Demo Platform",
+      "service": "api.local",
+      "services": ["pqc.local"],
+      "owner": "network-team",
+      "environment": "staging",
+      "criticality": "high",
+      "endpoints": ["127.0.0.1:4433"]
+    },
+    {
+      "asset_id": "svc-legacy",
+      "asset_name": "legacy-service",
+      "type": "service",
+      "application": "CryptoBOM Demo Platform",
+      "service": "legacy-service",
+      "services": ["legacy.local"],
+      "owner": "legacy-ops",
+      "environment": "staging",
+      "criticality": "medium",
+      "endpoints": ["[2001:db8::1]:4434"],
+      "location_prefixes": ["testbed/legacy/"]
+    },
+    {
+      "asset_id": "svc-utils",
+      "asset_name": "utils-service",
+      "type": "library",
+      "application": "CryptoBOM Demo Platform",
+      "service": "utils-service",
+      "owner": "core-platform",
+      "environment": "staging",
+      "criticality": "low",
+      "location_prefixes": ["utils/", "reports/"]
+    }
+  ]
+}

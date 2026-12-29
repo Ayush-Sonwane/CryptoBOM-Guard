@@ -1,0 +1,237 @@
+{
+  "run_id": "",
+  "validation_timestamp": "2026-12-29T04:31:49Z",
+  "mode": "validate-only",
+  "target_file": "samples/invalid_cbom.json",
+  "cyclonedx_version": "1.6",
+  "schema_version": "1.6",
+  "schema_checksum": "1ebcb88a2c845ecb6ff7bee7aeabdff9422cb0347f3d6875b241bd444b7e098f",
+  "schema_checksums": [
+    {
+      "name": "bom-1.6.schema.json",
+      "id": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+      "path": "schemas/bom-1.6.schema.json",
+      "sha256": "1ebcb88a2c845ecb6ff7bee7aeabdff9422cb0347f3d6875b241bd444b7e098f"
+    },
+    {
+      "name": "spdx.schema.json",
+      "id": "http://cyclonedx.org/schema/spdx.schema.json",
+      "path": "schemas/spdx.schema.json",
+      "sha256": "33863a360fc4d348e183d89c1ca7aa0877f481e7eb55be2d4102a30386188a10"
+    },
+    {
+      "name": "jsf-0.82.schema.json",
+      "id": "http://cyclonedx.org/schema/jsf-0.82.schema.json",
+      "path": "schemas/jsf-0.82.schema.json",
+      "sha256": "2faf5eb3651f2ae5f46091a131770d8d847bbd121139d19c85fc7051bfa58c46"
+    }
+  ],
+  "overall_status": "FAIL",
+  "syntax_status": "PASS",
+  "schema_validation_status": "FAIL",
+  "semantic_validation_status": "FAIL",
+  "cyclonedx_cli_status": "SKIPPED",
+  "cyclonedx_cli_detail": "not requested",
+  "input_counts_by_scanner": {},
+  "total_input_findings": 0,
+  "duplicates_removed": 0,
+  "unique_findings": 0,
+  "exported_component_count": 2,
+  "cryptographic_asset_count": 2,
+  "service_count": 0,
+  "dependency_count": 1,
+  "unmapped_asset_count": 0,
+  "merge_conflict_count": 0,
+  "warning_count": 0,
+  "error_count": 13,
+  "schema_errors": [
+    {
+      "category": "schema",
+      "severity": "error",
+      "code": "SCHEMA_VIOLATION",
+      "path": "$.metadata.timestamp",
+      "message": "'invalid-timestamp' is not valid 'date-time'"
+    },
+    {
+      "category": "schema",
+      "severity": "error",
+      "code": "SCHEMA_VIOLATION",
+      "path": "$.serialNumber",
+      "message": "does not match pattern '^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
+    },
+    {
+      "category": "schema",
+      "severity": "error",
+      "code": "SCHEMA_VIOLATION",
+      "path": "$.components.0.cryptoProperties.assetType",
+      "message": "value must be one of \"algorithm\", \"certificate\", \"protocol\", \"related-crypto-material\""
+    },
+    {
+      "category": "schema",
+      "severity": "error",
+      "code": "SCHEMA_VIOLATION",
+      "path": "$.components.0.cryptoProperties.algorithmProperties.primitive",
+      "message": "value must be one of \"drbg\", \"mac\", \"block-cipher\", \"stream-cipher\", \"signature\", \"hash\", \"pke\", \"xof\", \"kdf\", \"key-agree\", \"kem\", \"ae\", \"combiner\", \"other\", \"unknown\""
+    },
+    {
+      "category": "schema",
+      "severity": "error",
+      "code": "SCHEMA_VIOLATION",
+      "path": "$.version",
+      "message": "must be \u003e= 1 but found 0"
+    }
+  ],
+  "semantic_errors": [
+    {
+      "category": "metadata",
+      "severity": "error",
+      "code": "INVALID_BOM_VERSION",
+      "path": "$.version",
+      "message": "version must be \u003e= 1, got 0"
+    },
+    {
+      "category": "metadata",
+      "severity": "error",
+      "code": "INVALID_SERIAL_NUMBER",
+      "path": "$.serialNumber",
+      "message": "serialNumber must be a valid lowercase UUID URN, got \"not-a-valid-uuid\""
+    },
+    {
+      "category": "metadata",
+      "severity": "error",
+      "code": "INVALID_TIMESTAMP",
+      "path": "$.metadata.timestamp",
+      "message": "metadata.timestamp must be RFC3339, got \"invalid-timestamp\""
+    },
+    {
+      "category": "metadata",
+      "severity": "error",
+      "code": "MISSING_GENERATOR_TOOL",
+      "path": "$.metadata.tools.components",
+      "message": "metadata.tools.components must identify the generator tool name and version"
+    },
+    {
+      "category": "semantic",
+      "severity": "error",
+      "code": "DUPLICATE_BOM_REF",
+      "path": "$.components[1].bom-ref",
+      "message": "duplicate bom-ref \"dup-ref-1\" (previously defined at $.components[0].bom-ref)"
+    },
+    {
+      "category": "semantic",
+      "severity": "error",
+      "code": "MISSING_CRYPTO_PROPERTIES",
+      "path": "$.components[1].cryptoProperties",
+      "message": "cryptographic-asset component \"dup-ref-1\" is missing cryptoProperties"
+    },
+    {
+      "category": "dependency",
+      "severity": "error",
+      "code": "SELF_DEPENDENCY",
+      "path": "$.dependencies[0].dependsOn[0]",
+      "message": "component/service \"dup-ref-1\" depends on itself"
+    },
+    {
+      "category": "dependency",
+      "severity": "error",
+      "code": "DANGLING_DEPENDENCY_TARGET",
+      "path": "$.dependencies[0].dependsOn[1]",
+      "message": "dependency target \"missing-target-ref\" referenced by \"dup-ref-1\" does not exist"
+    }
+  ],
+  "warnings": [],
+  "errors": [
+    {
+      "category": "schema",
+      "severity": "error",
+      "code": "SCHEMA_VIOLATION",
+      "path": "$.metadata.timestamp",
+      "message": "'invalid-timestamp' is not valid 'date-time'"
+    },
+    {
+      "category": "schema",
+      "severity": "error",
+      "code": "SCHEMA_VIOLATION",
+      "path": "$.serialNumber",
+      "message": "does not match pattern '^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
+    },
+    {
+      "category": "schema",
+      "severity": "error",
+      "code": "SCHEMA_VIOLATION",
+      "path": "$.components.0.cryptoProperties.assetType",
+      "message": "value must be one of \"algorithm\", \"certificate\", \"protocol\", \"related-crypto-material\""
+    },
+    {
+      "category": "schema",
+      "severity": "error",
+      "code": "SCHEMA_VIOLATION",
+      "path": "$.components.0.cryptoProperties.algorithmProperties.primitive",
+      "message": "value must be one of \"drbg\", \"mac\", \"block-cipher\", \"stream-cipher\", \"signature\", \"hash\", \"pke\", \"xof\", \"kdf\", \"key-agree\", \"kem\", \"ae\", \"combiner\", \"other\", \"unknown\""
+    },
+    {
+      "category": "schema",
+      "severity": "error",
+      "code": "SCHEMA_VIOLATION",
+      "path": "$.version",
+      "message": "must be \u003e= 1 but found 0"
+    },
+    {
+      "category": "metadata",
+      "severity": "error",
+      "code": "INVALID_BOM_VERSION",
+      "path": "$.version",
+      "message": "version must be \u003e= 1, got 0"
+    },
+    {
+      "category": "metadata",
+      "severity": "error",
+      "code": "INVALID_SERIAL_NUMBER",
+      "path": "$.serialNumber",
+      "message": "serialNumber must be a valid lowercase UUID URN, got \"not-a-valid-uuid\""
+    },
+    {
+      "category": "metadata",
+      "severity": "error",
+      "code": "INVALID_TIMESTAMP",
+      "path": "$.metadata.timestamp",
+      "message": "metadata.timestamp must be RFC3339, got \"invalid-timestamp\""
+    },
+    {
+      "category": "metadata",
+      "severity": "error",
+      "code": "MISSING_GENERATOR_TOOL",
+      "path": "$.metadata.tools.components",
+      "message": "metadata.tools.components must identify the generator tool name and version"
+    },
+    {
+      "category": "semantic",
+      "severity": "error",
+      "code": "DUPLICATE_BOM_REF",
+      "path": "$.components[1].bom-ref",
+      "message": "duplicate bom-ref \"dup-ref-1\" (previously defined at $.components[0].bom-ref)"
+    },
+    {
+      "category": "semantic",
+      "severity": "error",
+      "code": "MISSING_CRYPTO_PROPERTIES",
+      "path": "$.components[1].cryptoProperties",
+      "message": "cryptographic-asset component \"dup-ref-1\" is missing cryptoProperties"
+    },
+    {
+      "category": "dependency",
+      "severity": "error",
+      "code": "SELF_DEPENDENCY",
+      "path": "$.dependencies[0].dependsOn[0]",
+      "message": "component/service \"dup-ref-1\" depends on itself"
+    },
+    {
+      "category": "dependency",
+      "severity": "error",
+      "code": "DANGLING_DEPENDENCY_TARGET",
+      "path": "$.dependencies[0].dependsOn[1]",
+      "message": "dependency target \"missing-target-ref\" referenced by \"dup-ref-1\" does not exist"
+    }
+  ],
+  "execution_duration_ms": 17
+}
