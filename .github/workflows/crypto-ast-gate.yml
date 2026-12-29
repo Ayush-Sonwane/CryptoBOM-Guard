@@ -19,7 +19,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf .git
-          git init -b main
+          git init --object-format=sha256 -b main || git init -b main
           if [ -n "${GITHUB_TOKEN:-}" ]; then
             git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           else
