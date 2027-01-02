@@ -43,19 +43,19 @@ go build -o "$RISK_BIN" ./cmd/risk-engine
 
 # Refresh sudo credentials upfront so backgrounded capture can start and stop cleanly.
 sudo -v
-# Refresh sudo credentials upfront so backgrounded capture can start and stop cleanly.
+
 echo "[2/7] Generating self-signed RSA-2048 certificate..."
 openssl req -x509 -newkey rsa:2048 -nodes \
     -keyout "$KEY_FILE" -out "$CERT_FILE" \
     -days 30 -subj "/CN=localhost" >/dev/null 2>&1
-# Refresh sudo credentials upfront so backgrounded capture can start and stop cleanly.
+
 rm -f "$OUT_FILE" "$SCORED_FILE"
-# Refresh sudo credentials upfront so backgrounded capture can start and stop cleanly.
+
 echo "[3/7] Starting openssl s_server on port $PORT..."
 openssl s_server -accept "$PORT" -cert "$CERT_FILE" -key "$KEY_FILE" -www >/dev/null 2>&1 &
 SERVER_PID=$!
 sleep 1
-# Refresh sudo credentials upfront so backgrounded capture can start and stop cleanly.
+
 echo "[4/7] Starting tls-sniffer on loopback interface (port $PORT)..."
 sudo "$BIN" -i lo -port "$PORT" -o "$OUT_FILE" &
 SNIFFER_PID=$!
