@@ -1,0 +1,145 @@
+name: Crypto AST Policy Gate & Remediation Bot
+
+on:
+  pull_request:
+    branches: [ main, Member-1 ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ast-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf .git
+          git init --object-format=sha256 -b main || git init -b main
+          if [ -n "${GITHUB_TOKEN:-}" ]; then
+            git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          else
+            git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          fi
+
+          if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] && [ -n "${GITHUB_HEAD_REF:-}" ]; then
+            git fetch --no-tags --prune --depth=1 origin "+refs/heads/${GITHUB_HEAD_REF}:refs/remotes/origin/${GITHUB_HEAD_REF}"
+            git checkout --detach "origin/${GITHUB_HEAD_REF}"
+          else
+            REF_NAME="${GITHUB_REF_NAME:-Member-1}"
+            git fetch --no-tags --prune --depth=1 origin "+refs/heads/${REF_NAME}:refs/remotes/origin/${REF_NAME}"
+            git checkout --detach "origin/${REF_NAME}"
+          fi
+
+          if [ -n "${GITHUB_SHA:-}" ] && [ "$(git rev-parse HEAD)" != "${GITHUB_SHA}" ]; then
+            git fetch --no-tags --prune origin "${GITHUB_SHA}" || true
+            git checkout --detach "${GITHUB_SHA}" || true
+          fi
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ast-scanner
+
+      - name: Run unit tests
+        run: cargo test --manifest-path ast-scanner/Cargo.toml --locked
+
+      - name: Run baseline policy gate and explain failures
+        id: gate
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cargo run --manifest-path ast-scanner/Cargo.toml --locked -- \
+            . --baseline ast-scanner/baseline.json --gate 2>&1 | tee ast_gate.log
+
+      - name: Build remediation summary
+        id: remediation
+        if: steps.gate.outcome == 'failure'
+        run: |
+          python3 - <<'EOF'
+          import json, pathlib
+
+          summary_lines = [
+              "### CryptoBOM-Guard AST Gate Blocked This PR",
+              "New cryptographic findings outside `ast-scanner/baseline.json` were detected.",
+              "",
+              "| Finding / Pattern | Risk | Recommended Remediation |",
+              "| --- | --- | --- |",
+              "| MD5 / SHA-1 | Broken collision resistance | Move to SHA-256 / SHA-3 / HMAC-SHA256 |",
+              "| DES / 3DES | Weak block cipher | Use AES-256-GCM or ChaCha20-Poly1305 |",
+              "| RSA-1024 | Insufficient key strength | Upgrade to RSA-3072+ or hybrid PQC TLS |",
+          ]
+
+          report = pathlib.Path("ast_findings.json")
+          if report.exists():
+              try:
+                  data = json.loads(report.read_text(encoding="utf-8"))
+                  summary_lines.append("")
+                  summary_lines.append(f"<details><summary>Scan report entries: {len(data) if isinstance(data, list) else 'attached'}</summary>")
+                  summary_lines.append("")
+                  summary_lines.append("```json")
+                  summary_lines.append(json.dumps(data, indent=2)[:4000])
+                  summary_lines.append("```")
+                  summary_lines.append("</details>")
+              except Exception as exc:
+                  summary_lines.append(f"\n_Could not parse `ast_findings.json`: {exc}_")
+
+          pathlib.Path("remediation_comment.md").write_text("\n".join(summary_lines), encoding="utf-8")
+          EOF
+
+      - name: Post PR remediation bot comment
+        if: github.event_name == 'pull_request' && steps.gate.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.existsSync('remediation_comment.md')
+              ? fs.readFileSync('remediation_comment.md', 'utf8')
+              : 'CryptoBOM-Guard AST gate failed. Check the workflow log for details.';
+
+            const marker = '<!-- cryptobom-remediation-bot -->';
+            const fullBody = `${marker}\n${body}`;
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body: fullBody,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: fullBody,
+              });
+            }
+
+      - name: Upload scan report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ast-findings-report
+          path: ast_findings.json
+          if-no-files-found: ignore
+
+      - name: Fail job if policy gate failed
+        if: steps.gate.outcome == 'failure'
+        run: |
+          echo "::error::Crypto AST Policy Gate failed. See build log and PR remediation comment."
+          exit 1

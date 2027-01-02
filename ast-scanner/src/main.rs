@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 use tree_sitter::{Node, Parser};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Finding {
     pub file: String,
     pub service: String,
@@ -859,6 +859,169 @@ fn extract_java_int(
     None
 }
 
+fn push_finding(
+    out: &mut Vec<Finding>,
+    file: &str,
+    service: &str,
+    language: &str,
+    node: Node,
+    category: &str,
+    algorithm: &str,
+    key_size: Option<u32>,
+    indicator: String,
+) {
+    let line = node.start_position().row + 1;
+    let finding = Finding {
+        file: file.to_string(),
+        service: service.to_string(),
+        language: language.to_string(),
+        line,
+        category: category.to_string(),
+        algorithm: algorithm.to_string(),
+        mode: None,
+        padding: None,
+        key_size,
+        indicator,
+    };
+    if !out.contains(&finding) {
+        out.push(finding);
+    }
+}
+
+fn collect_node_texts<'a>(node: Node<'a>, src: &[u8], out: &mut Vec<(Node<'a>, String)>) {
+    if let Ok(text) = node.utf8_text(src) {
+        out.push((node, text.to_string()));
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        collect_node_texts(child, src, out);
+    }
+}
+
+pub fn scan_go_source(source_code: &str, file: &str, service: &str) -> Vec<Finding> {
+    let mut parser = Parser::new();
+    let lang: tree_sitter::Language = tree_sitter_go::LANGUAGE.into();
+    if parser.set_language(&lang).is_err() {
+        return Vec::new();
+    }
+    let Some(tree) = parser.parse(source_code, None) else {
+        return Vec::new();
+    };
+
+    let src = source_code.as_bytes();
+    let mut nodes = Vec::new();
+    collect_node_texts(tree.root_node(), src, &mut nodes);
+
+    let mut out = Vec::new();
+    for (node, text) in nodes {
+        let kind = node.kind();
+        if kind == "interpreted_string_literal" {
+            match text.trim_matches('"') {
+                "crypto/md5" => {
+                    push_finding(&mut out, file, service, "go", node, "import", "MD5", None, text)
+                }
+                "crypto/sha1" => {
+                    push_finding(&mut out, file, service, "go", node, "import", "SHA-1", None, text)
+                }
+                "crypto/des" => {
+                    push_finding(&mut out, file, service, "go", node, "import", "DES", None, text)
+                }
+                "crypto/rc4" => {
+                    push_finding(&mut out, file, service, "go", node, "import", "RC4", None, text)
+                }
+                _ => {}
+            }
+        } else if kind == "selector_expression" || kind == "call_expression" {
+            for (needle, algo, cat) in [
+                ("md5.New", "MD5", "hash"),
+                ("md5.Sum", "MD5", "hash"),
+                ("sha1.New", "SHA-1", "hash"),
+                ("sha1.Sum", "SHA-1", "hash"),
+                ("des.NewCipher", "DES", "cipher"),
+                ("des.NewTripleDESCipher", "DESede", "cipher"),
+                ("rc4.NewCipher", "RC4", "cipher"),
+            ] {
+                if text.contains(needle) {
+                    push_finding(&mut out, file, service, "go", node, cat, algo, None, text.clone());
+                }
+            }
+            if text.contains("rsa.GenerateKey") {
+                for bits in [512_u32, 1024_u32] {
+                    if text.contains(&bits.to_string()) {
+                        push_finding(
+                            &mut out,
+                            file,
+                            service,
+                            "go",
+                            node,
+                            "key_size",
+                            "RSA",
+                            Some(bits),
+                            text.clone(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    deduplicate_findings(out)
+}
+
+pub fn scan_cpp_source(source_code: &str, file: &str, service: &str) -> Vec<Finding> {
+    let mut parser = Parser::new();
+    let lang: tree_sitter::Language = tree_sitter_cpp::LANGUAGE.into();
+    if parser.set_language(&lang).is_err() {
+        return Vec::new();
+    }
+    let Some(tree) = parser.parse(source_code, None) else {
+        return Vec::new();
+    };
+
+    let src = source_code.as_bytes();
+    let mut nodes = Vec::new();
+    collect_node_texts(tree.root_node(), src, &mut nodes);
+
+    let mut out = Vec::new();
+    for (node, text) in nodes {
+        let kind = node.kind();
+        if kind == "identifier" || kind == "call_expression" {
+            for (needle, algo, cat) in [
+                ("EVP_md5", "MD5", "hash"),
+                ("MD5_Init", "MD5", "hash"),
+                ("MD5", "MD5", "hash"),
+                ("EVP_sha1", "SHA-1", "hash"),
+                ("SHA1_Init", "SHA-1", "hash"),
+                ("SHA1", "SHA-1", "hash"),
+                ("DES_ecb_encrypt", "DES", "cipher"),
+                ("DES_set_key", "DES", "cipher"),
+                ("RC4_set_key", "RC4", "cipher"),
+            ] {
+                if text == needle || (kind == "call_expression" && text.starts_with(&format!("{needle}("))) {
+                    push_finding(&mut out, file, service, "cpp", node, cat, algo, None, text.clone());
+                }
+            }
+            if kind == "call_expression" && text.contains("RSA_generate_key") {
+                for bits in [512_u32, 1024_u32] {
+                    if text.contains(&bits.to_string()) {
+                        push_finding(
+                            &mut out,
+                            file,
+                            service,
+                            "cpp",
+                            node,
+                            "key_size",
+                            "RSA",
+                            Some(bits),
+                            text.clone(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    deduplicate_findings(out)
+}
+
 fn collect_source_files(path: &Path, out: &mut Vec<PathBuf>) {
     if path.is_file() {
         out.push(path.to_path_buf());
@@ -873,7 +1036,7 @@ fn collect_source_files(path: &Path, out: &mut Vec<PathBuf>) {
             collect_source_files(&p, out);
         } else if matches!(
             p.extension().and_then(|e| e.to_str()),
-            Some("py") | Some("java")
+            Some("py") | Some("java") | Some("go") | Some("cc") | Some("cpp") | Some("cxx") | Some("h") | Some("hpp")
         ) {
             out.push(p);
         }
@@ -895,16 +1058,51 @@ pub fn scan_folder(target: &Path) -> Vec<Finding> {
         match file.extension().and_then(|e| e.to_str()) {
             Some("py") => all.extend(scan_python_source(&src, &rel, &service)),
             Some("java") => all.extend(scan_java_source(&src, &rel, &service)),
+            Some("go") => all.extend(scan_go_source(&src, &rel, &service)),
+            Some("cc") | Some("cpp") | Some("cxx") | Some("h") | Some("hpp") => {
+                all.extend(scan_cpp_source(&src, &rel, &service))
+            }
             _ => {}
         }
     }
     all
 }
 
+fn policy_reason(f: &Finding) -> Option<(&'static str, &'static str)> {
+    let alg = f.algorithm.to_ascii_uppercase();
+    if alg == "MD5" {
+        return Some(("AST-MD5-01", "MD5 is collision-broken; replace with SHA-256 or SHA-3."));
+    }
+    if alg == "SHA-1" || alg == "SHA1WITHRSA" {
+        return Some(("AST-SHA1-01", "SHA-1 is deprecated; migrate to SHA-256/SHA-3 or SHA256withRSA."));
+    }
+    if alg == "DES" || alg == "DESEDE" || alg == "RC4" {
+        return Some(("AST-CIPHER-01", "Legacy cipher is prohibited; use AES-GCM or ChaCha20-Poly1305."));
+    }
+    if alg == "RSA" {
+        if let Some(bits) = f.key_size {
+            if bits < 2048 {
+                return Some(("AST-RSA-KEY", "RSA key size < 2048 bits is weak; use >= 2048-bit or hybrid PQ/TLS."));
+            }
+        }
+    }
+    None
+}
+
+fn finding_fingerprint(f: &Finding) -> (String, String, String, Option<u32>, String) {
+    (
+        f.file.clone(),
+        f.category.clone(),
+        f.algorithm.to_ascii_uppercase(),
+        f.key_size,
+        f.indicator.clone(),
+    )
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.len() != 2 {
-        eprintln!("Usage: {} <folder-or-file>", args[0]);
+    if args.len() < 2 {
+        eprintln!("Usage: {} <folder-or-file> [--baseline <file>] [--gate]", args[0]);
         process::exit(1);
     }
 
@@ -914,16 +1112,62 @@ fn main() {
         process::exit(1);
     }
 
+    let mut baseline_path: Option<PathBuf> = None;
+    let mut gate_mode = false;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--baseline" if i + 1 < args.len() => {
+                baseline_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--gate" => {
+                gate_mode = true;
+                i += 1;
+            }
+            other => {
+                eprintln!("Unknown argument: {other}");
+                process::exit(1);
+            }
+        }
+    }
+
     let findings = scan_folder(&target);
     let json = serde_json::to_string_pretty(&findings).unwrap_or_else(|_| "[]".to_string());
     let _ = fs::write("ast_findings.json", &json);
 
     println!("Scanned '{}' ({} findings):", target.display(), findings.len());
-    for f in findings {
+    for f in &findings {
         println!(
             "  [{}] {}:{} service={} alg={} mode={:?} pad={:?} key_size={:?} ({})",
             f.language, f.file, f.line, f.service, f.algorithm, f.mode, f.padding, f.key_size, f.indicator
         );
+    }
+
+    let baseline_set: HashSet<(String, String, String, Option<u32>, String)> = baseline_path
+        .as_ref()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Vec<Finding>>(&s).ok())
+        .map(|items| items.iter().map(finding_fingerprint).collect())
+        .unwrap_or_default();
+
+    let new_violations: Vec<(&Finding, &str, &str)> = findings
+        .iter()
+        .filter(|f| !baseline_set.contains(&finding_fingerprint(f)))
+        .filter_map(|f| policy_reason(f).map(|(rule, reason)| (f, rule, reason)))
+        .collect();
+
+    if !new_violations.is_empty() {
+        eprintln!("\nPOLICY GATE BLOCKED ({} new violation(s)):", new_violations.len());
+        for (f, rule, reason) in &new_violations {
+            eprintln!(
+                "  BLOCKED [{rule}] {}:{} ({}) — {reason}",
+                f.file, f.line, f.algorithm
+            );
+        }
+        if gate_mode {
+            process::exit(1);
+        }
     }
 }
 
@@ -1037,5 +1281,16 @@ class Multi {
         let java = "// Signature.getInstance(\"MD5\")\n/* KeyAgreement.getInstance(\"DH\") */\nString note = \"hello\";\n";
         assert!(scan_python_source(py, "a.py", "svc").is_empty());
         assert!(scan_java_source(java, "A.java", "svc").is_empty());
+    }
+
+    #[test]
+    fn go_and_cpp_detection() {
+        let go_code = "package main\nimport \"crypto/md5\"\nfunc main() { _ = md5.New() }\n";
+        let cpp_code = "void f() { const EVP_MD *m = EVP_md5(); RSA_generate_key(1024, 65537, 0, 0); }\n";
+        let go_findings = scan_go_source(go_code, "net/main.go", "net");
+        let cpp_findings = scan_cpp_source(cpp_code, "tls/ctx.cpp", "tls");
+        assert!(go_findings.iter().any(|f| f.algorithm == "MD5"));
+        assert!(cpp_findings.iter().any(|f| f.algorithm == "MD5"));
+        assert!(cpp_findings.iter().any(|f| f.key_size == Some(1024)));
     }
 }
